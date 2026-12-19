@@ -11,6 +11,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "display.h"
+#include "ui.h"
 #include <SDL2/SDL.h>
 
 #define FBCON_ROTATE_PATH "/sys/class/graphics/fbcon/rotate"
@@ -32,6 +33,9 @@ typedef struct {
 static int s_console_fd = -1;
 static lv_display_t *s_disp;
 static mouse_t s_mice[MAX_MICE];
+static float s_wheel;
+static int32_t s_wheel_x;
+static int32_t s_wheel_y;
 
 static int fbcon_rotation(void)
 {
@@ -137,6 +141,7 @@ static void mouse_read(lv_indev_t *indev, lv_indev_data_t *data)
 	struct input_event ev;
 	ssize_t n;
 	bool moved = false;
+	int wheel = 0;
 
 	while (m->fd >= 0 && (n = read(m->fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
 		if (ev.type == EV_REL && ev.code == REL_X) {
@@ -146,6 +151,8 @@ static void mouse_read(lv_indev_t *indev, lv_indev_data_t *data)
 			m->y += ev.value;
 			moved = true;
 		}
+		else if (ev.type == EV_REL && ev.code == REL_WHEEL)
+			wheel += ev.value;
 		else if (ev.type == EV_KEY && (ev.code == BTN_LEFT || ev.code == BTN_RIGHT))
 			m->down = ev.value != 0;
 		m->x = LV_CLAMP(0, m->x, w - 1);
@@ -163,6 +170,8 @@ static void mouse_read(lv_indev_t *indev, lv_indev_data_t *data)
 				lv_obj_set_hidden(s_mice[i].cursor, true);
 		lv_obj_set_hidden(m->cursor, false);
 	}
+	if (wheel)
+		ui_wheel(wheel, m->x, m->y);
 	to_panel(disp, m->x, m->y, &data->point);
 	data->state = m->down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -237,6 +246,30 @@ static void on_input(lv_indev_t *indev, lv_evdev_type_t type, void *user_data)
 		lv_async_call(drop_indev, indev);
 }
 
+static int wheel_watch(void *user, SDL_Event *ev)
+{
+	(void)user;
+	if (ev->type == SDL_MOUSEWHEEL) {
+		float y = ev->wheel.preciseY;
+		if (ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+			y = -y;
+		s_wheel += y;
+		s_wheel_x = ev->wheel.mouseX;
+		s_wheel_y = ev->wheel.mouseY;
+	}
+	return 1;
+}
+
+static void wheel_timer(lv_timer_t *t)
+{
+	(void)t;
+	int steps = (int)s_wheel;
+	if (!steps)
+		return;
+	s_wheel -= (float)steps;
+	ui_wheel(steps, s_wheel_x, s_wheel_y);
+}
+
 static lv_display_t *window_start(const display_opts_t *o)
 {
 	lv_display_t *disp = lv_sdl_window_create(o->win_w, o->win_h);
@@ -247,6 +280,8 @@ static lv_display_t *window_start(const display_opts_t *o)
 	SDL_SetWindowMinimumSize(lv_sdl_window_get_window(disp), 640, 400);
 	lv_sdl_mouse_create();
 	lv_sdl_keyboard_create();
+	SDL_AddEventWatch(wheel_watch, NULL);
+	lv_timer_create(wheel_timer, 30, NULL);
 	printf("adsb-radar: %dx%d window\n", o->win_w, o->win_h);
 	return disp;
 }

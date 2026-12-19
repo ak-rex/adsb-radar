@@ -29,8 +29,8 @@
 #define BUF_NUM 12
 #define BUF_LEN (16 * 16384)
 #define DEMO_PLANES 9
-#define DEMO_LAT 28.0
-#define DEMO_LON -81.5
+#define DEMO_LAT 40.7
+#define DEMO_LON -74.0
 #define MAPS_SYSTEM "/usr/share/adsb-radar/maps"
 #define MAPS_USER ".local/share/adsb-radar/maps"
 #define DATA_USER ".local/share/adsb-radar"

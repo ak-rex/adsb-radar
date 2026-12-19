@@ -27,7 +27,7 @@ jobs:
           apt-get install -y --no-install-recommends build-essential rsync ca-certificates \
             librtlsdr-dev libsdl2-dev libcurl4-openssl-dev libjpeg62-turbo-dev zlib1g-dev
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the version
         run: |
@@ -54,7 +54,7 @@ jobs:
           dpkg-deb --root-owner-group --build pkg/adsb-radar adsb-radar-${{ matrix.arch }}.deb
           dpkg-deb --info adsb-radar-${{ matrix.arch }}.deb
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: adsb-radar-${{ matrix.arch }}
           path: adsb-radar-${{ matrix.arch }}.deb
@@ -64,9 +64,9 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: debs
           merge-multiple: true

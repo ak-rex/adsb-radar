@@ -42,6 +42,7 @@
 #define SETTLE_PLANES 5
 
 typedef struct {
+	lv_obj_t *halo;
 	lv_obj_t *line;
 	lv_obj_t *label;
 	lv_point_precise_t pts[4];
@@ -49,7 +50,7 @@ typedef struct {
 	bool shown;
 } marker_t;
 
-#define MARK_BOX 26
+#define MARK_BOX 30
 
 typedef struct {
 	int idx;
@@ -157,6 +158,15 @@ static void cell_text(lv_obj_t *t, uint32_t row, uint32_t col, const char *v)
 	const char *was = lv_table_get_cell_value(t, row, col);
 	if (!was || strcmp(was, v) != 0)
 		lv_table_set_cell_value(t, row, col, v);
+}
+
+static void backing(lv_obj_t *l)
+{
+	lv_obj_set_style_bg_color(l, lv_color_hex(COL_BG), 0);
+	lv_obj_set_style_bg_opa(l, LV_OPA_60, 0);
+	lv_obj_set_style_pad_hor(l, 3, 0);
+	lv_obj_set_style_pad_ver(l, 1, 0);
+	lv_obj_set_style_radius(l, 3, 0);
 }
 
 static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t colour)
@@ -299,6 +309,18 @@ static void zoom_cb(lv_event_t *e)
 	refresh(NULL);
 }
 
+void ui_wheel(int steps, int32_t x, int32_t y)
+{
+	lv_area_t a;
+	if (!steps || !s_scope || s_drag_on || lv_obj_get_screen(s_scope) != lv_screen_active())
+		return;
+	lv_obj_get_coords(s_scope, &a);
+	if (x < a.x1 || x > a.x2 || y < a.y1 || y > a.y2)
+		return;
+	s_zoom_adj += steps;
+	refresh(NULL);
+}
+
 static void gain_cb(lv_event_t *e)
 {
 	if (s_gain)
@@ -344,6 +366,7 @@ static void drag_preview(int32_t dx, int32_t dy)
 	for (int i = 0; i < MARKERS; i++) {
 		if (!s_markers[i].shown)
 			continue;
+		lv_obj_set_pos(s_markers[i].halo, s_drag_line[i].x + dx, s_drag_line[i].y + dy);
 		lv_obj_set_pos(s_markers[i].line, s_drag_line[i].x + dx, s_drag_line[i].y + dy);
 		lv_obj_set_pos(s_markers[i].label, s_drag_label[i].x + dx, s_drag_label[i].y + dy);
 	}
@@ -475,7 +498,8 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 		lv_obj_set_style_border_color(ring, lv_color_hex(COL_RING), 0);
 		lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, 0);
 		plain(ring);
-		s_ring_label[i] = text(s_scope, &lv_font_montserrat_12, COL_DIM);
+		s_ring_label[i] = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
+		backing(s_ring_label[i]);
 		lv_obj_set_pos(s_ring_label[i], s_scope_size / 2 + (int)(r * 0.707) + 4, s_scope_size / 2 - (int)(r * 0.707) - 14);
 	}
 
@@ -499,22 +523,33 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	}
 	lv_obj_t *n = text(s_scope, &lv_font_montserrat_16, COL_TEXT);
 	lv_label_set_text(n, "N");
-	lv_obj_set_pos(n, s_scope_size / 2 - 5, 0);
+	backing(n);
+	lv_obj_set_pos(n, s_scope_size / 2 - 8, 0);
 
-	s_centre_label = text(s_scope, &lv_font_montserrat_12, COL_DIM);
-	lv_obj_set_pos(s_centre_label, 6, s_scope_size - 18);
-	s_credit = text(s_scope, &lv_font_montserrat_12, COL_DIM);
+	s_centre_label = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
+	backing(s_centre_label);
+	lv_obj_set_pos(s_centre_label, 3, s_scope_size - 19);
+	s_credit = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
+	backing(s_credit);
 	lv_label_set_text(s_credit, "");
 	lv_obj_align(s_credit, LV_ALIGN_BOTTOM_RIGHT, -6, -20);
 
 	for (int i = 0; i < MARKERS; i++) {
 		marker_t *m = &s_markers[i];
+		m->halo = lv_line_create(s_scope);
+		lv_obj_set_style_line_width(m->halo, 5, 0);
+		lv_obj_set_style_line_color(m->halo, lv_color_hex(COL_BG), 0);
+		lv_obj_set_style_line_rounded(m->halo, true, 0);
+		plain(m->halo);
+		lv_obj_set_hidden(m->halo, true);
 		m->line = lv_line_create(s_scope);
 		lv_obj_set_style_line_width(m->line, 2, 0);
+		lv_obj_set_style_line_rounded(m->line, true, 0);
 		lv_obj_set_style_line_color(m->line, lv_color_hex(COL_PLANE), 0);
 		plain(m->line);
 		lv_obj_set_hidden(m->line, true);
 		m->label = text(s_scope, &lv_font_montserrat_12, COL_PLANE);
+		backing(m->label);
 		lv_obj_set_hidden(m->label, true);
 		m->col = COL_PLANE;
 		m->shown = false;
@@ -526,6 +561,7 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	for (int c = 0; c < 2; c++) {
 		int x = 8 + c * 64;
 		lv_obj_t *h = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
+		backing(h);
 		lv_label_set_text(h, heads[c]);
 		lv_obj_set_width(h, 56);
 		lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
@@ -547,6 +583,7 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 		}
 	}
 	s_gain_label = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
+	backing(s_gain_label);
 	lv_label_set_text(s_gain_label, "--");
 	lv_obj_set_width(s_gain_label, 56);
 	lv_obj_set_style_text_align(s_gain_label, LV_TEXT_ALIGN_CENTER, 0);
@@ -1006,7 +1043,7 @@ static int place_tiles(lv_obj_t **pool, int pool_n, int zt, int *missing)
 			snprintf(path, sizeof(path), "S:%s/%s/%d/%d/%d.png", s_cfg.maps_dir, s_style, zt, wx, ty);
 			lv_image_set_src(img, path);
 			lv_image_set_scale(img, (uint32_t)(LV_SCALE_NONE * k));
-			lv_obj_set_style_image_opa(img, strcmp(s_style, "osm") == 0 ? 90 : 225, 0);
+			lv_obj_set_style_image_opa(img, strcmp(s_style, "osm") == 0 ? 190 : 225, 0);
 			lv_obj_set_pos(img, (int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + tx * TILE * k - s_cwx),
 				(int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + ty * TILE * k - s_cwy));
 			lv_obj_set_hidden(img, false);
@@ -1217,6 +1254,9 @@ static void refresh(lv_timer_t *t)
 		m->pts[2].x = (lv_value_precise_t)(lx + sin(a2) * 7);
 		m->pts[2].y = (lv_value_precise_t)(ly - cos(a2) * 7);
 		m->pts[3] = m->pts[0];
+		lv_obj_set_pos(m->halo, bx, by);
+		lv_obj_set_size(m->halo, MARK_BOX, MARK_BOX);
+		lv_line_set_points(m->halo, m->pts, 4);
 		lv_obj_set_pos(m->line, bx, by);
 		lv_obj_set_size(m->line, MARK_BOX, MARK_BOX);
 		lv_line_set_points(m->line, m->pts, 4);
@@ -1232,6 +1272,7 @@ static void refresh(lv_timer_t *t)
 			m->col = col;
 		}
 		if (!m->shown) {
+			lv_obj_set_hidden(m->halo, false);
 			lv_obj_set_hidden(m->line, false);
 			lv_obj_set_hidden(m->label, false);
 			m->shown = true;
@@ -1243,11 +1284,12 @@ static void refresh(lv_timer_t *t)
 		else
 			snprintf(buf, sizeof(buf), "%s", nm);
 		label_text(m->label, buf);
-		lv_obj_set_pos(m->label, (int32_t)px + 9, (int32_t)py - 8);
+		lv_obj_set_pos(m->label, (int32_t)px + 7, (int32_t)py - 9);
 	}
 	for (int i = used; i < MARKERS; i++) {
 		if (!s_markers[i].shown)
 			continue;
+		lv_obj_set_hidden(s_markers[i].halo, true);
 		lv_obj_set_hidden(s_markers[i].line, true);
 		lv_obj_set_hidden(s_markers[i].label, true);
 		s_markers[i].shown = false;
