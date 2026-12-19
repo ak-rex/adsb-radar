@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ADS-B Radar
+Comment=Live aircraft radar from an RTL-SDR
+Exec=adsb-radar
+Icon=adsb-radar
+Terminal=false
+Categories=Utility;

@@ -1,0 +1,1 @@
+v9.6.0 80ca777e37a2b176770726a02e07a6fb79ef0b39 (2026-09-16), src/, include/ + top-level headers only

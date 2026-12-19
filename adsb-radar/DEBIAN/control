@@ -1,0 +1,9 @@
+Package: adsb-radar
+Version: 0.5
+Maintainer: adsb-radar <rex@linux.com>
+Section: hamradio
+Architecture: arm64
+Priority: optional
+Depends: libc6 (>= 2.38), librtlsdr0, libsdl2-2.0-0, libcurl4t64, libjpeg62-turbo, zlib1g
+Provides: adsb-radar
+Description: ADS-B aircraft radar for an RTL-SDR, in a window or fullscreen on the framebuffer.

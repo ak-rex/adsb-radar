@@ -1,0 +1,77 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define UI_MAX_PLANES 128
+
+typedef struct {
+	uint32_t icao;
+	char callsign[9];
+	bool has_alt;
+	int altitude_ft;
+	bool has_pos;
+	double lat;
+	double lon;
+	bool has_vel;
+	double speed_kt;
+	double track_deg;
+	int vrate_fpm;
+	int age_s;
+	uint32_t messages;
+	char category[3];
+	bool has_gnss_alt;
+	int gnss_alt_ft;
+	bool has_squawk;
+	int squawk;
+	int emergency;
+	bool has_airspeed;
+	int airspeed_kt;
+	bool tas;
+	bool has_heading;
+	double heading_deg;
+	bool has_nav_alt;
+	int nav_alt_ft;
+	bool has_nav_hdg;
+	double nav_hdg_deg;
+	bool has_qnh;
+	double qnh_hpa;
+	bool has_nav_modes;
+	uint8_t nav_modes;
+	bool has_rssi;
+	double rssi_db;
+} ui_plane_t;
+
+typedef struct {
+	char source[64];
+	bool demo;
+	bool streaming;
+	double msps;
+	uint32_t frames_per_s;
+	uint32_t frames_total;
+	int decode_cpu;
+	bool has_gain;
+	double gain_db;
+	bool has_net;
+	bool net_up;
+	char net[64];
+} ui_status_t;
+
+typedef struct {
+	int range_nm;
+	bool home_set;
+	double home_lat;
+	double home_lon;
+	char maps_dir[256];
+	char style[64];
+	void (*settings_open)(void);
+	bool (*tile_source)(const char *style);
+	bool (*tile_carto)(const char *style);
+	void (*tile_want)(const char *style, int z, int x, int y);
+	unsigned (*tile_landed)(void);
+} ui_config_t;
+
+typedef int (*ui_snapshot_fn)(ui_plane_t *out, int max, ui_status_t *status);
+typedef void (*ui_gain_fn)(int step);
+
+void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot, ui_gain_fn gain);

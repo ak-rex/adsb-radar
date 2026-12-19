@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="60%">
+      <stop offset="0" stop-color="#0c1f1d"/>
+      <stop offset="1" stop-color="#050b0d"/>
+    </radialGradient>
+    <linearGradient id="sweep" x1="128" y1="128" x2="28" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3dff93" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#3dff93" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="none" stroke="#1d6b55" stroke-width="4"/>
+  <path d="M128 128 L128 28 A100 100 0 0 0 41.4 78 Z" fill="url(#sweep)"/>
+  <g fill="none" stroke="#2a8a5e" stroke-width="5">
+    <circle cx="128" cy="128" r="100"/>
+    <circle cx="128" cy="128" r="66"/>
+    <circle cx="128" cy="128" r="33"/>
+  </g>
+  <g stroke="#1d6b55" stroke-width="4">
+    <line x1="28" y1="128" x2="228" y2="128"/>
+    <line x1="128" y1="28" x2="128" y2="228"/>
+  </g>
+  <line x1="128" y1="128" x2="128" y2="28" stroke="#3dff93" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="128" cy="128" r="7" fill="#3dff93"/>
+  <g transform="translate(170 92) rotate(40)">
+    <path d="M0 -26 L15 14 L0 6 L-15 14 Z" fill="#ffc640" stroke="#050b0d" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(78 168) rotate(-120)">
+    <path d="M0 -18 L10 10 L0 4 L-10 10 Z" fill="#8a6d2a" stroke="#050b0d" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
+  <circle cx="170" cy="182" r="5" fill="#ffc640"/>
+</svg>
