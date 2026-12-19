@@ -2,7 +2,7 @@
 
 A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in an RTL-SDR dongle and it tunes to 1090 MHz, decodes the planes itself and draws them on a map. It can also show the traffic from another receiver's Beast feed, and serve its own. It's the Linux port of the CrowPanel ESP32-P4 firmware in [ak-rex/ESP-32](https://github.com/ak-rex/ESP-32/tree/main/CrowPanel-P4/adsb-radar): the same screen, and the same decoder extended to read more message types. Runs on arm64 (uConsole, DevTerm, Raspberry Pi) and x86-64.
 
-**Status: 0.7. Built for arm64 and amd64. Tested on x86 in a window: demo traffic and map tiles at 1024x600, 1280x480 and 1280x720, a live RTL-SDR (30+ aircraft), plane details (photos, database, offline mode), map tiles downloading into an empty maps folder, a Beast feed from the CrowPanel (with no local dongle), and Beast and raw output. Also tested on a uConsole (arm64) desktop. Not yet tested: `--net-out` with a local dongle (only with test frames), unplugging the dongle, fullscreen on the framebuffer (mouse/trackball, touch).**
+**Status: 0.7. Built for arm64 and amd64. Tested on x86 in a window: demo traffic and map tiles at 1024x600, 1280x480 and 1280x720, a live RTL-SDR (30+ aircraft), plane details (photos, database, offline mode), map tiles downloading into an empty maps folder, a Beast feed from the CrowPanel (with no local dongle), and Beast and raw output. Mouse-wheel zoom tested on an x86 desktop. Also tested on a uConsole (arm64), on the desktop and fullscreen on the framebuffer with the trackball. Not yet tested: `--net-out` with a local dongle (only with test frames), unplugging the dongle, a touchscreen on the framebuffer.**
 
 ## What you see
 
