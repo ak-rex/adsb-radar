@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential rsync ca-certificates \
+            librtlsdr-dev libsdl2-dev libcurl4-openssl-dev libjpeg62-turbo-dev zlib1g-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        run: |
+          version=$(sed -n 's/^VERSION := //p' Makefile)
+          control=$(sed -n 's/^Version: //p' adsb-radar/DEBIAN/control)
+          echo "Makefile $version, control $control"
+          test "$version" = "$control"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "${GITHUB_REF_NAME}" = "v$version"
+          fi
+
+      - name: Test
+        run: make test
+
+      - name: Build
+        run: make -j"$(nproc)" CC=gcc
+
+      - name: Package
+        run: |
+          mkdir -p pkg
+          rsync -a --delete --exclude=.gitkeep adsb-radar/ pkg/adsb-radar/
+          install -m 755 build/"$(gcc -dumpmachine)"/adsb-radar pkg/adsb-radar/usr/bin/adsb-radar
+          sed -i 's/^Architecture: .*/Architecture: ${{ matrix.arch }}/' pkg/adsb-radar/DEBIAN/control
+          dpkg-deb --root-owner-group --build pkg/adsb-radar adsb-radar-${{ matrix.arch }}.deb
+          dpkg-deb --info adsb-radar-${{ matrix.arch }}.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adsb-radar-${{ matrix.arch }}
+          path: adsb-radar-${{ matrix.arch }}.deb
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: debs
+          merge-multiple: true
+
+      - name: Release notes from the changelog
+        run: zcat adsb-radar/usr/share/doc/adsb-radar/changelog.gz | awk 'NR > 2 && /^ -- /{exit} NR > 2' > notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" debs/*.deb --title "adsb-radar ${GITHUB_REF_NAME#v}" --notes-file notes.md
