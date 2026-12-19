@@ -121,9 +121,11 @@ Messages read for this: ADS-B identification (category), airborne position (baro
 
 ## Building
 
-LVGL is bundled in `lvgl/` (the same copy as firstboot-wizard; see `lvgl/VENDORED.txt`). The settings are in `lv_conf.h`: fbdev, evdev and SDL drivers, LodePNG, stdio file access (`S:`), a 12 MB image cache, Montserrat 12-48. It also needs the development files for librtlsdr, SDL2, libcurl, libjpeg and zlib. Photos are decoded with libjpeg because planespotters serves progressive JPEGs, which LVGL's built-in decoder can't read.
+LVGL is bundled in `lvgl/` (the same copy as [firstboot-wizard](https://github.com/ak-rex/Small-C-Projects/tree/main/firstboot-wizard); see `lvgl/VENDORED.txt`). The settings are in `lv_conf.h`: fbdev, evdev and SDL drivers, LodePNG, stdio file access (`S:`), a 12 MB image cache, Montserrat 12-48. It also needs the development files for librtlsdr, SDL2, libcurl, libjpeg and zlib. Photos are decoded with libjpeg because planespotters serves progressive JPEGs, which LVGL's built-in decoder can't read.
 
 ```sh
+git clone https://github.com/ak-rex/adsb-radar.git
+cd adsb-radar
 sudo apt install gcc-aarch64-linux-gnu librtlsdr-dev libsdl2-dev libcurl4-openssl-dev libjpeg62-turbo-dev zlib1g-dev
 # to cross-compile, the same -dev packages with :arm64
 make -j$(nproc)              # arm64 (aarch64-linux-gnu-gcc) -> build/aarch64-linux-gnu/adsb-radar
