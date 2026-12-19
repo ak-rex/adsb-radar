@@ -6,9 +6,10 @@ A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io)
 
 ## What you see
 
-- **Radar:** north-up scope over the map tiles, three range rings in nautical miles, each plane as an arrow along its track with its callsign and flight level. Planes not heard for 20 s are dimmed.
+- **Radar:** north-up scope over the map tiles, centred on the middle of the traffic (the median plane position, settling once five planes are heard, so one far-away plane doesn't pull it off), three range rings in nautical miles, each plane as an arrow along its track with its callsign and flight level. Planes not heard for 20 s are dimmed.
 - **Panel:** receiver and tuner, aircraft count, messages per second, total messages, sample rate and decoder CPU, then the nearest aircraft (flight, altitude, speed, distance), as many rows as fit.
 - **ZOOM + / -** and **GAIN + / -** at the top left of the radar. Gain starts at maximum; the value shows under the buttons (`--` with no dongle).
+- **Drag the map** to move it. The centre stops following the planes (the bottom line says `PANNED`) and **RE-CENTRE** appears under the buttons to go back to following them, or to `--home` if one is set. Distances are from the centre of the map.
 - **Tap or click a plane:** highlights it, shows its callsign, ICAO address and category above the panel, and the table turns into a details card like tar1090's: a photo of that aircraft with the photographer's credit, registration, type, year built, the full type name and the owner, then the live data (see [Plane details](#plane-details)). On a panel 700 px or wider (1280x480) the photo sits on the left and the rest on the right. Tap empty map to go back to the table. With demo traffic there's no card, just the detail line.
 - **Settings** (top right): the feed-in address, the feed-out switch and **About** (see [Network feed](#network-feed)).
 - With no dongle connected it shows labelled DEMO traffic (`--no-demo` turns that off).
@@ -18,7 +19,7 @@ A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io)
 | Situation | What it does |
 |---|---|
 | A desktop is running (`DISPLAY` or `WAYLAND_DISPLAY` set) | Opens a 1024x600 window (SDL), mouse or touch through the desktop. `--size WxH` for another size. The window can be resized or maximised and the layout follows (smallest 640x400). |
-| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch and mouse from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor that follows the screen's rotation and stops at its edges; mice plugged in later are picked up within 2 s |
+| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch and mouse from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor, shown once it moves, that follows the screen's rotation and stops at its edges; mice plugged in later are picked up within 2 s |
 
 `--window` and `--fullscreen` override the choice. Fullscreen while a desktop is running fights the desktop for the screen, so don't.
 

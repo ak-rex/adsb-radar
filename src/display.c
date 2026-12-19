@@ -136,12 +136,16 @@ static void mouse_read(lv_indev_t *indev, lv_indev_data_t *data)
 	int32_t h = lv_display_get_vertical_resolution(disp);
 	struct input_event ev;
 	ssize_t n;
+	bool moved = false;
 
 	while (m->fd >= 0 && (n = read(m->fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
-		if (ev.type == EV_REL && ev.code == REL_X)
+		if (ev.type == EV_REL && ev.code == REL_X) {
 			m->x += ev.value;
-		else if (ev.type == EV_REL && ev.code == REL_Y)
+			moved = true;
+		} else if (ev.type == EV_REL && ev.code == REL_Y) {
 			m->y += ev.value;
+			moved = true;
+		}
 		else if (ev.type == EV_KEY && (ev.code == BTN_LEFT || ev.code == BTN_RIGHT))
 			m->down = ev.value != 0;
 		m->x = LV_CLAMP(0, m->x, w - 1);
@@ -152,6 +156,12 @@ static void mouse_read(lv_indev_t *indev, lv_indev_data_t *data)
 		m->fd = -1;
 		m->down = false;
 		lv_async_call(drop_mouse, m);
+	}
+	if (moved && m->cursor && lv_obj_is_hidden(m->cursor)) {
+		for (int i = 0; i < MAX_MICE; i++)
+			if (s_mice[i].cursor && &s_mice[i] != m)
+				lv_obj_set_hidden(s_mice[i].cursor, true);
+		lv_obj_set_hidden(m->cursor, false);
 	}
 	to_panel(disp, m->x, m->y, &data->point);
 	data->state = m->down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
@@ -208,6 +218,7 @@ static void find_mice(lv_timer_t *t)
 		lv_indev_set_user_data(slot->indev, slot);
 		lv_indev_set_display(slot->indev, s_disp);
 		slot->cursor = make_cursor();
+		lv_obj_set_hidden(slot->cursor, true);
 		lv_indev_set_cursor(slot->indev, slot->cursor);
 		printf("adsb-radar: mouse %s\n", path);
 	}

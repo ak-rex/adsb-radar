@@ -20,8 +20,9 @@
 #define KEY_W 38
 #define COL_ALERT 0xff5050
 #define TILE 256
-#define MAX_TILES 25
-#define MAX_UNDER 9
+#define MAX_TILES 49
+#define MAX_UNDER 16
+#define MAP_MARGIN 128
 #define MAX_ZOOM 18
 #define EARTH_MPP 156543.03392
 #define M_PER_NM 1852.0
@@ -37,6 +38,8 @@
 #define ZOOM_MIN 3
 #define ZOOM_MAX 12
 #define PICK_PX 28
+#define DRAG_PX 8
+#define SETTLE_PLANES 5
 
 typedef struct {
 	lv_obj_t *line;
@@ -78,6 +81,18 @@ static double s_lat0;
 static double s_lon0;
 static bool s_centre_set;
 static bool s_centre_fixed;
+static bool s_recentre_now;
+static int s_centre_n;
+static bool s_panned;
+static bool s_drag_on;
+static bool s_drag_moved;
+static lv_point_t s_drag_from;
+static double s_drag_cwx;
+static double s_drag_cwy;
+static int s_drag_zoom;
+static lv_obj_t *s_recentre;
+static lv_point_t s_drag_line[MARKERS];
+static lv_point_t s_drag_label[MARKERS];
 static char s_style[64];
 static int8_t s_zoom_have[MAX_ZOOM + 1];
 static int s_zoom;
@@ -264,6 +279,13 @@ static void world_px(double lat, double lon, int z, double *x, double *y)
 	*y = (1.0 - asinh(tan(r)) / M_PI) / 2.0 * n;
 }
 
+static void world_ll(double x, double y, int z, double *lat, double *lon)
+{
+	double n = TILE * pow(2.0, z);
+	*lon = x / n * 360.0 - 180.0;
+	*lat = atan(sinh(M_PI * (1.0 - 2.0 * y / n))) * 180.0 / M_PI;
+}
+
 static void net_cb(lv_event_t *e)
 {
 	(void)e;
@@ -284,14 +306,112 @@ static void gain_cb(lv_event_t *e)
 	refresh(NULL);
 }
 
+static void scope_point(lv_point_t *p)
+{
+	lv_area_t a;
+	lv_indev_get_point(lv_indev_active(), p);
+	lv_obj_get_coords(s_scope, &a);
+	p->x -= a.x1;
+	p->y -= a.y1;
+}
+
+static void pan_to(int32_t dx, int32_t dy)
+{
+	double lat, lon;
+	world_ll(s_drag_cwx - dx, s_drag_cwy - dy, s_drag_zoom, &lat, &lon);
+	if (lat > 85.0)
+		lat = 85.0;
+	if (lat < -85.0)
+		lat = -85.0;
+	while (lon > 180.0)
+		lon -= 360.0;
+	while (lon < -180.0)
+		lon += 360.0;
+	s_lat0 = lat;
+	s_lon0 = lon;
+	s_centre_fixed = true;
+	if (!s_panned) {
+		s_panned = true;
+		if (s_recentre)
+			lv_obj_set_hidden(s_recentre, false);
+	}
+	refresh(NULL);
+}
+
+static void drag_preview(int32_t dx, int32_t dy)
+{
+	lv_obj_set_pos(s_map, dx - MAP_MARGIN, dy - MAP_MARGIN);
+	for (int i = 0; i < MARKERS; i++) {
+		if (!s_markers[i].shown)
+			continue;
+		lv_obj_set_pos(s_markers[i].line, s_drag_line[i].x + dx, s_drag_line[i].y + dy);
+		lv_obj_set_pos(s_markers[i].label, s_drag_label[i].x + dx, s_drag_label[i].y + dy);
+	}
+}
+
+static void scope_drag_cb(lv_event_t *e)
+{
+	lv_event_code_t code = lv_event_get_code(e);
+	lv_point_t p;
+
+	if (code == LV_EVENT_PRESSED) {
+		scope_point(&s_drag_from);
+		s_drag_on = s_centre_set;
+		s_drag_moved = false;
+		s_drag_cwx = s_cwx;
+		s_drag_cwy = s_cwy;
+		s_drag_zoom = s_zoom;
+		for (int i = 0; i < MARKERS; i++) {
+			s_drag_line[i].x = lv_obj_get_x(s_markers[i].line);
+			s_drag_line[i].y = lv_obj_get_y(s_markers[i].line);
+			s_drag_label[i].x = lv_obj_get_x(s_markers[i].label);
+			s_drag_label[i].y = lv_obj_get_y(s_markers[i].label);
+		}
+		return;
+	}
+	if (!s_drag_on)
+		return;
+	scope_point(&p);
+	int32_t dx = p.x - s_drag_from.x, dy = p.y - s_drag_from.y;
+	if (code == LV_EVENT_PRESSING) {
+		if (!s_drag_moved && dx * dx + dy * dy < DRAG_PX * DRAG_PX)
+			return;
+		s_drag_moved = true;
+		drag_preview(dx, dy);
+		return;
+	}
+	s_drag_on = false;
+	if (s_drag_moved) {
+		lv_obj_set_pos(s_map, -MAP_MARGIN, -MAP_MARGIN);
+		pan_to(dx, dy);
+	}
+}
+
+static void recentre_cb(lv_event_t *e)
+{
+	(void)e;
+	s_panned = false;
+	lv_obj_set_hidden(s_recentre, true);
+	if (s_cfg.home_set) {
+		s_lat0 = s_cfg.home_lat;
+		s_lon0 = s_cfg.home_lon;
+		s_centre_fixed = true;
+	} else {
+		s_centre_fixed = false;
+		s_recentre_now = true;
+	}
+	refresh(NULL);
+}
+
 static void scope_click_cb(lv_event_t *e)
 {
+	(void)e;
 	lv_point_t p;
-	lv_area_t a;
-	lv_indev_get_point(lv_indev_active(), &p);
-	lv_obj_get_coords(s_scope, &a);
-	p.x -= a.x1;
-	p.y -= a.y1;
+	if (s_drag_moved) {
+		s_drag_moved = false;
+		return;
+	}
+	scope_point(&p);
 	int best = -1;
 	int32_t best_d2 = PICK_PX * PICK_PX;
 	for (int i = 0; i < s_markers_used; i++) {
@@ -323,8 +443,8 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	plain(s_scope);
 
 	s_map = lv_obj_create(s_scope);
-	lv_obj_set_size(s_map, s_scope_size, s_scope_size);
-	lv_obj_set_pos(s_map, 0, 0);
+	lv_obj_set_size(s_map, s_scope_size + 2 * MAP_MARGIN, s_scope_size + 2 * MAP_MARGIN);
+	lv_obj_set_pos(s_map, -MAP_MARGIN, -MAP_MARGIN);
 	lv_obj_set_style_bg_opa(s_map, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(s_map, 0, 0);
 	lv_obj_set_style_radius(s_map, 0, 0);
@@ -431,8 +551,26 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	lv_obj_set_width(s_gain_label, 56);
 	lv_obj_set_style_text_align(s_gain_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_pos(s_gain_label, 72, 148);
+	s_recentre = lv_button_create(s_scope);
+	lv_obj_set_size(s_recentre, 120, 36);
+	lv_obj_set_pos(s_recentre, 8, 170);
+	lv_obj_set_style_bg_color(s_recentre, lv_color_hex(0x0a1416), 0);
+	lv_obj_set_style_bg_opa(s_recentre, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(s_recentre, 1, 0);
+	lv_obj_set_style_border_color(s_recentre, lv_color_hex(COL_RING), 0);
+	lv_obj_set_style_shadow_width(s_recentre, 0, 0);
+	lv_obj_set_style_radius(s_recentre, 8, 0);
+	lv_obj_t *rl = text(s_recentre, &lv_font_montserrat_12, COL_TEXT);
+	lv_label_set_text(rl, LV_SYMBOL_GPS " RE-CENTRE");
+	lv_obj_center(rl);
+	lv_obj_add_event_cb(s_recentre, recentre_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_hidden(s_recentre, !s_panned);
 	lv_obj_set_clickable(s_scope, true);
 	lv_obj_add_event_cb(s_scope, scope_click_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESS_LOST, NULL);
 }
 
 static void build_panel(lv_obj_t *scr, int x, int y, int w, int h)
@@ -847,7 +985,7 @@ static int place_tiles(lv_obj_t **pool, int pool_n, int zt, int *missing)
 	int used = 0;
 	double k = pow(2.0, s_zoom - zt);
 	int n = 1 << zt;
-	double half = s_scope_size / 2.0 / k;
+	double half = (s_scope_size / 2.0 + MAP_MARGIN) / k;
 	int tx0 = (int)floor((s_cwx / k - half) / TILE);
 	int tx1 = (int)floor((s_cwx / k + half) / TILE);
 	int ty0 = (int)floor((s_cwy / k - half) / TILE);
@@ -869,8 +1007,8 @@ static int place_tiles(lv_obj_t **pool, int pool_n, int zt, int *missing)
 			lv_image_set_src(img, path);
 			lv_image_set_scale(img, (uint32_t)(LV_SCALE_NONE * k));
 			lv_obj_set_style_image_opa(img, strcmp(s_style, "osm") == 0 ? 90 : 225, 0);
-			lv_obj_set_pos(img, (int32_t)lround(s_scope_size / 2.0 + tx * TILE * k - s_cwx),
-				(int32_t)lround(s_scope_size / 2.0 + ty * TILE * k - s_cwy));
+			lv_obj_set_pos(img, (int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + tx * TILE * k - s_cwx),
+				(int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + ty * TILE * k - s_cwy));
 			lv_obj_set_hidden(img, false);
 		}
 	}
@@ -887,7 +1025,7 @@ static int request_view(void)
 		return 0;
 	int z = s_zoom;
 	int n = 1 << z;
-	double half = s_scope_size / 2.0;
+	double half = s_scope_size / 2.0 + MAP_MARGIN;
 	int tx0 = (int)floor((s_cwx - half) / TILE);
 	int tx1 = (int)floor((s_cwx + half) / TILE);
 	int ty0 = (int)floor((s_cwy - half) / TILE);
@@ -959,23 +1097,36 @@ static void layout_map(void)
 	s_laid_lon = s_lon0;
 }
 
+static int cmp_double(const void *a, const void *b)
+{
+	double x = *(const double *)a, y = *(const double *)b;
+	return (x > y) - (x < y);
+}
+
+static double median(double *v, int k)
+{
+	qsort(v, (size_t)k, sizeof(*v), cmp_double);
+	return k % 2 ? v[k / 2] : (v[k / 2 - 1] + v[k / 2]) / 2.0;
+}
+
 static void update_centre(int n)
 {
+	static double lats[UI_MAX_PLANES], lons[UI_MAX_PLANES];
 	if (s_centre_fixed)
 		return;
-	double slat = 0, slon = 0;
 	int k = 0;
-	for (int i = 0; i < n; i++) {
+	for (int i = 0; i < n && k < UI_MAX_PLANES; i++) {
 		if (s_planes[i].has_pos) {
-			slat += s_planes[i].lat;
-			slon += s_planes[i].lon;
+			lats[k] = s_planes[i].lat;
+			lons[k] = s_planes[i].lon;
 			k++;
 		}
 	}
 	if (!k)
 		return;
-	double clat = slat / k, clon = slon / k;
-	if (s_centre_set) {
+	double clat = median(lats, k), clon = median(lons, k);
+	bool settling = s_centre_n < SETTLE_PLANES && k > s_centre_n;
+	if (s_centre_set && !s_recentre_now && !settling) {
 		double dx = (clon - s_lon0) * 60.0 * cos(s_lat0 * M_PI / 180.0);
 		double dy = (clat - s_lat0) * 60.0;
 		double seen = s_nm_per_px > 0 ? s_scope_r * s_nm_per_px : s_cfg.range_nm;
@@ -985,6 +1136,8 @@ static void update_centre(int n)
 	s_lat0 = clat;
 	s_lon0 = clon;
 	s_centre_set = true;
+	s_centre_n = k;
+	s_recentre_now = false;
 }
 
 static int cmp_order(const void *a, const void *b)
@@ -1003,6 +1156,8 @@ static void name_of(const ui_plane_t *p, char *buf, size_t len)
 
 static void refresh(lv_timer_t *t)
 {
+	if (t && s_drag_on && s_drag_moved)
+		return;
 	int n = s_snapshot(s_planes, UI_MAX_PLANES, &s_st);
 	int used = 0;
 	char buf[96];
@@ -1029,7 +1184,7 @@ static void refresh(lv_timer_t *t)
 		label_text(s_ring_label[i], buf);
 	}
 	if (s_centre_set)
-		snprintf(buf, sizeof(buf), "%s %.3f %.3f   %s", s_centre_fixed ? "HOME" : "CENTRE", s_lat0, s_lon0, s_map_note);
+		snprintf(buf, sizeof(buf), "%s %.3f %.3f   %s", s_panned ? "PANNED" : s_centre_fixed ? "HOME" : "CENTRE", s_lat0, s_lon0, s_map_note);
 	else
 		snprintf(buf, sizeof(buf), "waiting for positions   %s", s_map_note);
 	label_text(s_centre_label, buf);
@@ -1248,6 +1403,9 @@ static void relayout(void *arg)
 	lv_obj_clean(s_main);
 	s_net_btn = NULL;
 	s_net_label = NULL;
+	s_recentre = NULL;
+	s_drag_on = false;
+	s_drag_moved = false;
 	s_card_on = false;
 	s_shown_icao = 0;
 	s_laid_zoom = -1;
