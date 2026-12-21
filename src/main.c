@@ -420,6 +420,11 @@ static void *sdr_thread(void *arg)
 	return NULL;
 }
 
+static void quit(void)
+{
+	s_stop = SIGTERM;
+}
+
 static void usage(FILE *f)
 {
 	fprintf(f,
@@ -443,7 +448,10 @@ static void usage(FILE *f)
 		"  -v, --verbose        print receiver stats every second\n"
 		"  -V, --version, -h, --help\n"
 		"Feed in and feed out can also be set under Settings (top right); they're kept in\n"
-		"~/.local/share/adsb-radar/settings. -b and -N override them for one run.\n");
+		"~/.local/share/adsb-radar/settings. -b and -N override them for one run.\n"
+		"Keys: Tab/Shift+Tab next/previous plane, Backspace deselect, arrows move the map,\n"
+		"Enter re-centre, + - zoom, G/Shift+G gain, P photo (small screens), S Settings,\n"
+		"A About, Q or Esc quit.\n");
 }
 
 int main(int argc, char **argv)
@@ -527,8 +535,8 @@ int main(int argc, char **argv)
 			dopts.mode = DISPLAY_WINDOW;
 			break;
 		case 'W':
-			if (sscanf(optarg, "%dx%d", &dopts.win_w, &dopts.win_h) != 2 || dopts.win_w < 320 || dopts.win_h < 240) {
-				fprintf(stderr, "adsb-radar: --size wants WxH, at least 320x240\n");
+			if (sscanf(optarg, "%dx%d", &dopts.win_w, &dopts.win_h) != 2 || dopts.win_w < 320 || dopts.win_h < 170) {
+				fprintf(stderr, "adsb-radar: --size wants WxH, at least 320x170\n");
 				return 1;
 			}
 			break;
@@ -611,9 +619,12 @@ int main(int argc, char **argv)
 		.out_get = beast_out_on,
 		.out_set = s_settings[0] ? out_set : beast_out_set,
 		.out_status = beast_out_status,
+		.keys = true,
 	};
 	settings_ui_init(&hooks);
 	s_cfg.settings_open = settings_ui_open;
+	s_cfg.about_open = settings_ui_about;
+	s_cfg.quit = quit;
 	set_source("waiting for an RTL-SDR on USB");
 	lv_init();
 	lv_tick_set_cb(tick_ms);

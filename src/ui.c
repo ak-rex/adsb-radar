@@ -40,6 +40,9 @@
 #define PICK_PX 28
 #define DRAG_PX 8
 #define SETTLE_PLANES 5
+#define SMALL_PANEL_W 150
+#define SMALL_TOP 50
+#define SMALL_ROW_H 16
 
 typedef struct {
 	lv_obj_t *halo;
@@ -137,9 +140,14 @@ static int s_info_x;
 static int s_info_w;
 static lv_obj_t *s_net_btn;
 static lv_obj_t *s_net_label;
+static bool s_small;
+static int s_cols = 4;
+static bool s_photo_mode;
+static double s_marker_dist[MARKERS];
 
 static void refresh(lv_timer_t *t);
 static void update_card(void);
+static void card_layout(void);
 
 static void plain(lv_obj_t *o)
 {
@@ -519,18 +527,31 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 		lv_obj_set_style_line_width(l, 1, 0);
 		plain(l);
 	}
-	lv_obj_t *n = text(s_scope, &lv_font_montserrat_16, COL_TEXT);
+	lv_obj_t *n = text(s_scope, s_small ? &lv_font_montserrat_12 : &lv_font_montserrat_16, COL_TEXT);
 	lv_label_set_text(n, "N");
 	backing(n);
-	lv_obj_set_pos(n, s_scope_size / 2 - 8, 0);
+	lv_obj_set_pos(n, s_scope_size / 2 - (s_small ? 5 : 8), 0);
 
 	s_centre_label = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
 	backing(s_centre_label);
-	lv_obj_set_pos(s_centre_label, 3, s_scope_size - 19);
+	if (s_small) {
+		lv_label_set_text(s_centre_label, "");
+		lv_obj_align(s_centre_label, LV_ALIGN_TOP_RIGHT, -4, 4);
+		lv_obj_set_hidden(s_centre_label, true);
+	} else {
+		lv_obj_set_pos(s_centre_label, 3, s_scope_size - 19);
+	}
 	s_credit = text(s_scope, &lv_font_montserrat_12, COL_TEXT);
 	backing(s_credit);
 	lv_label_set_text(s_credit, "");
-	lv_obj_align(s_credit, LV_ALIGN_BOTTOM_RIGHT, -6, -20);
+	if (s_small) {
+		lv_obj_set_width(s_credit, s_scope_size - 12);
+		lv_label_set_long_mode(s_credit, LV_LABEL_LONG_WRAP);
+		lv_obj_set_style_text_align(s_credit, LV_TEXT_ALIGN_RIGHT, 0);
+		lv_obj_align(s_credit, LV_ALIGN_BOTTOM_RIGHT, -4, -3);
+	} else {
+		lv_obj_align(s_credit, LV_ALIGN_BOTTOM_RIGHT, -6, -20);
+	}
 
 	for (int i = 0; i < MARKERS; i++) {
 		marker_t *m = &s_markers[i];
@@ -554,6 +575,38 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	}
 
 	const char *signs[2] = {"+", "-"};
+	if (s_small) {
+		s_gain_label = NULL;
+		for (int i = 0; i < 3; i++) {
+			lv_obj_t *b = lv_button_create(s_scope);
+			lv_obj_set_size(b, 24, 24);
+			lv_obj_set_pos(b, 4, 4 + i * 28);
+			lv_obj_set_style_bg_color(b, lv_color_hex(0x0a1416), 0);
+			lv_obj_set_style_bg_opa(b, LV_OPA_80, 0);
+			lv_obj_set_style_border_width(b, 1, 0);
+			lv_obj_set_style_border_color(b, lv_color_hex(COL_RING), 0);
+			lv_obj_set_style_shadow_width(b, 0, 0);
+			lv_obj_set_style_radius(b, 5, 0);
+			lv_obj_set_style_pad_all(b, 0, 0);
+			lv_obj_t *l = text(b, i < 2 ? &lv_font_montserrat_14 : &lv_font_montserrat_12, COL_TEXT);
+			lv_label_set_text(l, i < 2 ? signs[i] : LV_SYMBOL_GPS);
+			lv_obj_center(l);
+			if (i < 2) {
+				lv_obj_add_event_cb(b, zoom_cb, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0 ? 1 : -1));
+			} else {
+				s_recentre = b;
+				lv_obj_add_event_cb(b, recentre_cb, LV_EVENT_CLICKED, NULL);
+				lv_obj_set_hidden(b, !s_panned);
+			}
+		}
+		lv_obj_set_clickable(s_scope, true);
+		lv_obj_add_event_cb(s_scope, scope_click_cb, LV_EVENT_CLICKED, NULL);
+		lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESSED, NULL);
+		lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESSING, NULL);
+		lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_RELEASED, NULL);
+		lv_obj_add_event_cb(s_scope, scope_drag_cb, LV_EVENT_PRESS_LOST, NULL);
+		return;
+	}
 	const char *heads[2] = {"ZOOM", "GAIN"};
 	lv_event_cb_t cbs[2] = {zoom_cb, gain_cb};
 	for (int c = 0; c < 2; c++) {
@@ -611,6 +664,7 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 static void build_panel(lv_obj_t *scr, int x, int y, int w, int h)
 {
 	int inner = w - 24;
+	s_cols = 4;
 	lv_obj_t *panel = lv_obj_create(scr);
 	lv_obj_set_size(panel, w, h);
 	lv_obj_set_pos(panel, x, y);
@@ -732,6 +786,126 @@ static void build_panel(lv_obj_t *scr, int x, int y, int w, int h)
 	lv_label_set_long_mode(s_nav, LV_LABEL_LONG_WRAP);
 }
 
+static void build_panel_small(lv_obj_t *scr, int x, int y, int w, int h)
+{
+	int inner = w - 8;
+	int ch = h - 8 - SMALL_TOP;
+	lv_obj_t *panel = lv_obj_create(scr);
+	lv_obj_set_size(panel, w, h);
+	lv_obj_set_pos(panel, x, y);
+	lv_obj_set_style_bg_color(panel, lv_color_hex(0x0a1416), 0);
+	lv_obj_set_style_border_width(panel, 0, 0);
+	lv_obj_set_style_radius(panel, 0, 0);
+	lv_obj_set_style_pad_all(panel, 4, 0);
+	plain(panel);
+
+	s_title = text(panel, &lv_font_montserrat_14, COL_TEXT);
+	lv_label_set_text(s_title, "ADS-B");
+	lv_obj_set_pos(s_title, 0, 0);
+	s_net_label = NULL;
+	if (s_cfg.settings_open) {
+		s_net_btn = lv_button_create(panel);
+		lv_obj_set_size(s_net_btn, 26, 18);
+		lv_obj_align(s_net_btn, LV_ALIGN_TOP_RIGHT, 0, -1);
+		lv_obj_set_style_bg_color(s_net_btn, lv_color_hex(0x10302a), 0);
+		lv_obj_set_style_border_color(s_net_btn, lv_color_hex(COL_RING), 0);
+		lv_obj_set_style_border_width(s_net_btn, 1, 0);
+		lv_obj_set_style_shadow_width(s_net_btn, 0, 0);
+		lv_obj_set_style_pad_all(s_net_btn, 0, 0);
+		lv_obj_add_event_cb(s_net_btn, net_cb, LV_EVENT_CLICKED, NULL);
+		lv_obj_t *g = text(s_net_btn, &lv_font_montserrat_12, COL_DIM);
+		lv_label_set_text(g, LV_SYMBOL_SETTINGS);
+		lv_obj_center(g);
+	}
+
+	s_status = text(panel, &lv_font_montserrat_12, COL_DIM);
+	lv_obj_set_pos(s_status, 0, 18);
+	lv_obj_set_size(s_status, inner, 15);
+	lv_label_set_long_mode(s_status, LV_LABEL_LONG_DOT);
+
+	s_detail = text(panel, &lv_font_montserrat_12, COL_SEL);
+	lv_obj_set_pos(s_detail, 0, 33);
+	lv_obj_set_size(s_detail, inner, 15);
+	lv_label_set_long_mode(s_detail, LV_LABEL_LONG_DOT);
+	lv_label_set_text(s_detail, "");
+
+	s_cols = 3;
+	s_table_rows = ch / SMALL_ROW_H - 1;
+	if (s_table_rows < 1)
+		s_table_rows = 1;
+	if (s_table_rows > MAX_ROWS)
+		s_table_rows = MAX_ROWS;
+	s_table = lv_table_create(panel);
+	lv_obj_set_pos(s_table, 0, SMALL_TOP);
+	lv_obj_set_size(s_table, inner, ch);
+	lv_table_set_column_count(s_table, 3);
+	lv_table_set_row_count(s_table, s_table_rows + 1);
+	const int widths[3] = {44, 30, 26};
+	for (int c = 0; c < 3; c++)
+		lv_table_set_column_width(s_table, c, inner * widths[c] / 100);
+	lv_obj_set_style_bg_color(s_table, lv_color_hex(0x0a1416), 0);
+	lv_obj_set_style_border_width(s_table, 0, 0);
+	lv_obj_set_style_pad_all(s_table, 0, 0);
+	lv_obj_set_style_text_font(s_table, &lv_font_montserrat_12, LV_PART_ITEMS);
+	lv_obj_set_style_text_color(s_table, lv_color_hex(COL_TEXT), LV_PART_ITEMS);
+	lv_obj_set_style_bg_color(s_table, lv_color_hex(0x0a1416), LV_PART_ITEMS);
+	lv_obj_set_style_border_color(s_table, lv_color_hex(COL_RING), LV_PART_ITEMS);
+	lv_obj_set_style_border_width(s_table, 1, LV_PART_ITEMS);
+	lv_obj_set_style_border_side(s_table, LV_BORDER_SIDE_BOTTOM, LV_PART_ITEMS);
+	lv_obj_set_style_pad_top(s_table, 1, LV_PART_ITEMS);
+	lv_obj_set_style_pad_bottom(s_table, 0, LV_PART_ITEMS);
+	lv_obj_set_style_pad_left(s_table, 1, LV_PART_ITEMS);
+	lv_obj_set_style_pad_right(s_table, 1, LV_PART_ITEMS);
+	lv_obj_set_scrollbar_mode(s_table, LV_SCROLLBAR_MODE_OFF);
+	plain(s_table);
+	const char *heads[3] = {"FLIGHT", "ALT", "NM"};
+	for (int c = 0; c < 3; c++)
+		lv_table_set_cell_value(s_table, 0, c, heads[c]);
+
+	s_card_w = inner;
+	s_card_h = ch;
+	s_wide = false;
+	s_info_x = 0;
+	s_info_w = inner;
+	s_card = lv_obj_create(panel);
+	lv_obj_set_pos(s_card, 0, SMALL_TOP);
+	lv_obj_set_size(s_card, s_card_w, s_card_h);
+	lv_obj_set_style_bg_color(s_card, lv_color_hex(0x0a1416), 0);
+	lv_obj_set_style_border_width(s_card, 0, 0);
+	lv_obj_set_style_radius(s_card, 0, 0);
+	lv_obj_set_style_pad_all(s_card, 0, 0);
+	plain(s_card);
+	lv_obj_set_hidden(s_card, true);
+	s_photo = lv_image_create(s_card);
+	lv_obj_set_pos(s_photo, 0, 0);
+	lv_image_set_inner_align(s_photo, LV_IMAGE_ALIGN_STRETCH);
+	plain(s_photo);
+	lv_obj_set_hidden(s_photo, true);
+	s_photo_note = text(s_card, &lv_font_montserrat_12, COL_DIM);
+	lv_obj_set_size(s_photo_note, inner, 15);
+	lv_label_set_long_mode(s_photo_note, LV_LABEL_LONG_DOT);
+	s_info = text(s_card, &lv_font_montserrat_12, COL_TEXT);
+	lv_obj_set_size(s_info, inner, 15);
+	lv_label_set_long_mode(s_info, LV_LABEL_LONG_DOT);
+	for (int c = 0; c < 2; c++) {
+		s_live_key[c] = text(s_card, &lv_font_montserrat_12, COL_DIM);
+		lv_obj_set_width(s_live_key[c], 32);
+		lv_label_set_long_mode(s_live_key[c], LV_LABEL_LONG_CLIP);
+		lv_obj_set_style_text_line_space(s_live_key[c], 1, 0);
+		s_live_val[c] = text(s_card, &lv_font_montserrat_12, COL_TEXT);
+		lv_obj_set_width(s_live_val[c], inner - 34);
+		lv_label_set_long_mode(s_live_val[c], LV_LABEL_LONG_CLIP);
+		lv_obj_set_style_text_line_space(s_live_val[c], 1, 0);
+		lv_label_set_recolor(s_live_val[c], true);
+		lv_obj_set_x(s_live_val[c], 34);
+	}
+	lv_obj_set_hidden(s_live_key[1], true);
+	lv_obj_set_hidden(s_live_val[1], true);
+	lv_label_set_text(s_live_key[0], "ALT\nSPD\nV/S\nTRK\nSQK\nDIST");
+	s_nav = text(s_card, &lv_font_montserrat_12, COL_SEL);
+	lv_obj_set_hidden(s_nav, true);
+}
+
 static void commas(char *buf, size_t len, int v)
 {
 	char raw[16];
@@ -797,10 +971,52 @@ static const char *squawk_alert(const ui_plane_t *p)
 	return NULL;
 }
 
+static void update_live_small(void)
+{
+	const ui_plane_t *p = &s_sel_plane;
+	char l[384], t[32];
+	int n = 0;
+
+	if (p->has_alt) {
+		commas(t, sizeof(t), p->altitude_ft);
+		n += snprintf(l + n, sizeof(l) - n, "%s ft\n", t);
+	} else {
+		n += snprintf(l + n, sizeof(l) - n, "-\n");
+	}
+	if (p->has_vel) {
+		commas(t, sizeof(t), p->vrate_fpm);
+		const char *dir = p->vrate_fpm > 64 ? LV_SYMBOL_UP " " : p->vrate_fpm < -64 ? LV_SYMBOL_DOWN " " : "";
+		n += snprintf(l + n, sizeof(l) - n, "%.0f kt\n%s%s%s fpm\n%03.0f%s %s\n", p->speed_kt, dir, p->vrate_fpm > 0 ? "+" : "", t,
+			p->track_deg, "\xC2\xB0", compass(p->track_deg));
+	} else {
+		n += snprintf(l + n, sizeof(l) - n, "-\n-\n-\n");
+	}
+	const char *alert = squawk_alert(p);
+	if (p->has_squawk && alert)
+		n += snprintf(l + n, sizeof(l) - n, "#%06x %04d %s#\n", COL_ALERT, p->squawk, alert);
+	else if (alert)
+		n += snprintf(l + n, sizeof(l) - n, "#%06x %s#\n", COL_ALERT, alert);
+	else if (p->has_squawk)
+		n += snprintf(l + n, sizeof(l) - n, "%04d\n", p->squawk);
+	else
+		n += snprintf(l + n, sizeof(l) - n, "-\n");
+	if (s_sel_dist < 1e8)
+		snprintf(l + n, sizeof(l) - n, "%.1f nm  %03.0f%s", s_sel_dist, s_sel_brg, "\xC2\xB0");
+	else
+		snprintf(l + n, sizeof(l) - n, "-");
+	label_text(s_live_val[0], l);
+	lv_obj_set_y(s_live_key[0], s_live_y);
+	lv_obj_set_y(s_live_val[0], s_live_y);
+}
+
 static void update_live(void)
 {
 	if (!s_card_on || !s_sel_live)
 		return;
+	if (s_small) {
+		update_live_small();
+		return;
+	}
 	const ui_plane_t *p = &s_sel_plane;
 	char l[512], r[384], nv[192], t[32], t2[32];
 	int n = 0, m = 0;
@@ -900,7 +1116,6 @@ static void update_live(void)
 
 static void update_card(void)
 {
-	char buf[256];
 	bool want = s_sel && !s_st.demo;
 
 	if (want != s_card_on) {
@@ -918,10 +1133,30 @@ static void update_card(void)
 	}
 	if (!details_get(s_sel_icao, &s_det, s_det_px, s_det_px ? PHOTO_MAX : 0))
 		return;
+	if (s_det.photo == PHOTO_OK && s_det.w > 0 && s_det.h > 0 && s_det.rgb) {
+		lv_image_set_src(s_photo, NULL);
+		lv_image_cache_drop(&s_det_img);
+		memset(&s_det_img, 0, sizeof(s_det_img));
+		s_det_img.header.magic = LV_IMAGE_HEADER_MAGIC;
+		s_det_img.header.cf = LV_COLOR_FORMAT_RGB888;
+		s_det_img.header.w = (uint32_t)s_det.w;
+		s_det_img.header.h = (uint32_t)s_det.h;
+		s_det_img.header.stride = (uint32_t)s_det.w * 3;
+		s_det_img.data = s_det_px;
+		s_det_img.data_size = (uint32_t)s_det.w * s_det.h * 3;
+		lv_image_set_src(s_photo, &s_det_img);
+	}
+	card_layout();
+}
+
+static void card_layout(void)
+{
+	char buf[256];
 	int photo_h = 0;
-	if (s_det.photo == PHOTO_OK && s_det.w > 0 && s_det.h > 0) {
+	bool photo_ok = s_det.photo == PHOTO_OK && s_det.w > 0 && s_det.h > 0;
+	if (photo_ok && (!s_small || s_photo_mode)) {
 		int box_w = s_wide ? s_info_x - 16 : s_card_w;
-		int box_h = s_wide ? s_card_h - 24 : s_card_h - CARD_TEXT_H;
+		int box_h = s_small ? s_card_h - 17 : s_wide ? s_card_h - 24 : s_card_h - CARD_TEXT_H;
 		int pw = box_w, ph = s_det.h * box_w / s_det.w;
 		if (box_h < 40)
 			box_h = 40;
@@ -929,22 +1164,9 @@ static void update_card(void)
 			ph = box_h;
 			pw = s_det.w * box_h / s_det.h;
 		}
-		if (s_det.rgb) {
-			lv_image_set_src(s_photo, NULL);
-			lv_image_cache_drop(&s_det_img);
-			memset(&s_det_img, 0, sizeof(s_det_img));
-			s_det_img.header.magic = LV_IMAGE_HEADER_MAGIC;
-			s_det_img.header.cf = LV_COLOR_FORMAT_RGB888;
-			s_det_img.header.w = (uint32_t)s_det.w;
-			s_det_img.header.h = (uint32_t)s_det.h;
-			s_det_img.header.stride = (uint32_t)s_det.w * 3;
-			s_det_img.data = s_det_px;
-			s_det_img.data_size = (uint32_t)s_det.w * s_det.h * 3;
-			lv_image_set_src(s_photo, &s_det_img);
-		}
 		lv_obj_set_size(s_photo, pw, ph);
 		lv_obj_set_hidden(s_photo, false);
-		photo_h = ph + 6;
+		photo_h = ph + (s_small ? 2 : 6);
 	} else {
 		lv_obj_set_hidden(s_photo, true);
 	}
@@ -970,6 +1192,26 @@ static void update_card(void)
 	}
 	label_text(s_photo_note, buf);
 	lv_obj_set_pos(s_photo_note, 0, photo_h);
+	if (s_small) {
+		lv_obj_set_hidden(s_photo_note, !s_photo_mode);
+		lv_obj_set_hidden(s_info, s_photo_mode);
+		lv_obj_set_hidden(s_live_key[0], s_photo_mode);
+		lv_obj_set_hidden(s_live_val[0], s_photo_mode);
+		if (s_det.db_found) {
+			int n = snprintf(buf, sizeof(buf), "%s  %s", s_det.reg[0] ? s_det.reg : "-", s_det.type);
+			if (s_det.year[0])
+				snprintf(buf + n, sizeof(buf) - n, "  (%s)", s_det.year);
+		} else if (!s_det.db_ready) {
+			snprintf(buf, sizeof(buf), "%s", s_det.db_note[0] ? s_det.db_note : "loading the database...");
+		} else {
+			snprintf(buf, sizeof(buf), "not in the database");
+		}
+		label_text(s_info, buf);
+		lv_obj_set_pos(s_info, 0, 0);
+		s_live_y = 17;
+		update_live();
+		return;
+	}
 	if (s_det.db_found) {
 		int n = snprintf(buf, sizeof(buf), "%s  %s", s_det.reg[0] ? s_det.reg : "-", s_det.type);
 		if (s_det.year[0])
@@ -996,6 +1238,131 @@ static void card_timer(lv_timer_t *t)
 	(void)t;
 	if (s_sel)
 		update_card();
+}
+
+static int sorted_markers(int *idx)
+{
+	int k = s_markers_used;
+	for (int i = 0; i < k; i++)
+		idx[i] = i;
+	for (int i = 1; i < k; i++) {
+		int v = idx[i], j = i - 1;
+		while (j >= 0 && (s_marker_dist[idx[j]] > s_marker_dist[v] ||
+				(s_marker_dist[idx[j]] == s_marker_dist[v] && s_marker_icao[idx[j]] > s_marker_icao[v]))) {
+			idx[j + 1] = idx[j];
+			j--;
+		}
+		idx[j + 1] = v;
+	}
+	return k;
+}
+
+static int marker_rank(uint32_t icao, int *count)
+{
+	int idx[MARKERS];
+	int k = sorted_markers(idx);
+	*count = k;
+	for (int i = 0; i < k; i++)
+		if (s_marker_icao[idx[i]] == icao)
+			return i;
+	return -1;
+}
+
+static void select_step(int dir)
+{
+	int idx[MARKERS];
+	int k = sorted_markers(idx);
+	if (!k)
+		return;
+	int cur = -1;
+	for (int i = 0; s_sel && i < k; i++)
+		if (s_marker_icao[idx[i]] == s_sel_icao)
+			cur = i;
+	int next = cur < 0 ? (dir > 0 ? 0 : k - 1) : (cur + dir + k) % k;
+	s_sel = true;
+	s_sel_icao = s_marker_icao[idx[next]];
+	refresh(NULL);
+}
+
+static void key_pan(int32_t dx, int32_t dy)
+{
+	if (!s_centre_set || s_drag_on)
+		return;
+	s_drag_cwx = s_cwx;
+	s_drag_cwy = s_cwy;
+	s_drag_zoom = s_zoom;
+	pan_to(dx, dy);
+}
+
+bool ui_key(int key)
+{
+	if (!s_scope || lv_obj_get_screen(s_scope) != lv_screen_active())
+		return false;
+	int32_t third = s_scope_size / 3;
+	switch (key) {
+	case UI_KEY_TAB:
+		select_step(1);
+		break;
+	case UI_KEY_BACKTAB:
+		select_step(-1);
+		break;
+	case UI_KEY_BACK:
+		if (s_sel) {
+			s_sel = false;
+			refresh(NULL);
+		}
+		break;
+	case UI_KEY_LEFT:
+		key_pan(third, 0);
+		break;
+	case UI_KEY_RIGHT:
+		key_pan(-third, 0);
+		break;
+	case UI_KEY_UP:
+		key_pan(0, third);
+		break;
+	case UI_KEY_DOWN:
+		key_pan(0, -third);
+		break;
+	case UI_KEY_ENTER:
+		if (s_panned && s_recentre)
+			recentre_cb(NULL);
+		break;
+	case UI_KEY_ZOOM_IN:
+	case UI_KEY_ZOOM_OUT:
+		s_zoom_adj += key == UI_KEY_ZOOM_IN ? 1 : -1;
+		refresh(NULL);
+		break;
+	case UI_KEY_GAIN_UP:
+	case UI_KEY_GAIN_DOWN:
+		if (s_gain)
+			s_gain(key == UI_KEY_GAIN_UP ? 1 : -1);
+		refresh(NULL);
+		break;
+	case 'p':
+		if (s_small) {
+			s_photo_mode = !s_photo_mode;
+			if (s_card_on)
+				card_layout();
+		}
+		break;
+	case 's':
+		if (s_cfg.settings_open)
+			s_cfg.settings_open();
+		break;
+	case 'a':
+		if (s_cfg.about_open)
+			s_cfg.about_open();
+		break;
+	case 'q':
+	case UI_KEY_ESC:
+		if (s_cfg.quit)
+			s_cfg.quit();
+		break;
+	default:
+		break;
+	}
+	return true;
 }
 
 static void choose_zoom(void)
@@ -1106,7 +1473,10 @@ static void layout_map(void)
 			else
 				for (int i = 0; i < MAX_UNDER; i++)
 					lv_obj_set_hidden(s_under[i], true);
-			label_text(s_credit, credit_for(s_style));
+			const char *cr = credit_for(s_style);
+			if (s_small && strncmp(cr, "Map data ", 9) == 0)
+				cr += 9;
+			label_text(s_credit, cr);
 			if (zt != s_zoom && asked)
 				snprintf(s_map_note, sizeof(s_map_note), "map z%d stretched, z%d %s", zt, s_zoom, fetch_note());
 			else if (zt != s_zoom)
@@ -1217,11 +1587,16 @@ static void refresh(lv_timer_t *t)
 			buf[0] = 0;
 		label_text(s_ring_label[i], buf);
 	}
-	if (s_centre_set)
-		snprintf(buf, sizeof(buf), "%s %.3f %.3f   %s", s_panned ? "PANNED" : s_centre_fixed ? "HOME" : "CENTRE", s_lat0, s_lon0, s_map_note);
-	else
-		snprintf(buf, sizeof(buf), "waiting for positions   %s", s_map_note);
-	label_text(s_centre_label, buf);
+	if (s_small) {
+		label_text(s_centre_label, s_panned ? "PANNED" : "");
+		lv_obj_set_hidden(s_centre_label, !s_panned);
+	} else {
+		if (s_centre_set)
+			snprintf(buf, sizeof(buf), "%s %.3f %.3f   %s", s_panned ? "PANNED" : s_centre_fixed ? "HOME" : "CENTRE", s_lat0, s_lon0, s_map_note);
+		else
+			snprintf(buf, sizeof(buf), "waiting for positions   %s", s_map_note);
+		label_text(s_centre_label, buf);
+	}
 
 	for (int i = 0; i < n; i++) {
 		s_order[i].idx = i;
@@ -1258,6 +1633,7 @@ static void refresh(lv_timer_t *t)
 		lv_obj_set_size(m->line, MARK_BOX, MARK_BOX);
 		lv_line_set_points(m->line, m->pts, 4);
 		s_marker_icao[used - 1] = p->icao;
+		s_marker_dist[used - 1] = s_order[i].dist;
 		s_marker_x[used - 1] = (int32_t)px;
 		s_marker_y[used - 1] = (int32_t)py;
 		uint32_t col = p->age_s > 20 ? COL_STALE : COL_PLANE;
@@ -1276,7 +1652,7 @@ static void refresh(lv_timer_t *t)
 		}
 		char nm[12];
 		name_of(p, nm, sizeof(nm));
-		if (p->has_alt)
+		if (p->has_alt && !s_small)
 			snprintf(buf, sizeof(buf), "%s\nFL%03d", nm, p->altitude_ft / 100);
 		else
 			snprintf(buf, sizeof(buf), "%s", nm);
@@ -1324,7 +1700,13 @@ static void refresh(lv_timer_t *t)
 		char d[160];
 		int len = snprintf(d, sizeof(d), "> %s  %06lX", nm, (unsigned long)p->icao);
 		const char *cat = category_name(p->category);
-		if (!s_st.demo) {
+		int count = 0, rank = marker_rank(p->icao, &count);
+		if (s_small) {
+			if (rank >= 0)
+				snprintf(d, sizeof(d), "> %s  %d/%d", nm, rank + 1, count);
+			else
+				snprintf(d, sizeof(d), "> %s", nm);
+		} else if (!s_st.demo) {
 			if (cat)
 				snprintf(d + len, sizeof(d) - len, "  %s", cat);
 		} else {
@@ -1336,12 +1718,15 @@ static void refresh(lv_timer_t *t)
 				snprintf(d + len, sizeof(d) - len, "  %.1fnm", s_order[0].dist);
 		}
 		label_text(s_detail, d);
+	} else if (s_small) {
+		snprintf(buf, sizeof(buf), "%d aircraft  %lu/s", n, (unsigned long)s_st.frames_per_s);
+		label_text(s_detail, buf);
 	} else {
 		label_text(s_detail, "tap a plane for details");
 	}
 	for (int r = 0; r < s_table_rows; r++) {
 		if (r >= n) {
-			for (int c = 0; c < 4; c++)
+			for (int c = 0; c < s_cols; c++)
 				cell_text(s_table, r + 1, c, "");
 			continue;
 		}
@@ -1360,33 +1745,50 @@ static void refresh(lv_timer_t *t)
 		else
 			snprintf(buf, sizeof(buf), "-");
 		cell_text(s_table, r + 1, 1, buf);
-		if (p->has_vel)
-			snprintf(buf, sizeof(buf), "%.0f", p->speed_kt);
-		else
-			snprintf(buf, sizeof(buf), "-");
-		cell_text(s_table, r + 1, 2, buf);
+		if (!s_small) {
+			if (p->has_vel)
+				snprintf(buf, sizeof(buf), "%.0f", p->speed_kt);
+			else
+				snprintf(buf, sizeof(buf), "-");
+			cell_text(s_table, r + 1, 2, buf);
+		}
 		if (s_order[r].dist < 1e8)
 			snprintf(buf, sizeof(buf), "%.1f", s_order[r].dist);
 		else
 			snprintf(buf, sizeof(buf), "-");
-		cell_text(s_table, r + 1, 3, buf);
+		cell_text(s_table, r + 1, s_cols - 1, buf);
 	}
 
-	label_text(s_title, s_st.demo ? "ADS-B 1090 MHz   DEMO" : "ADS-B 1090 MHz");
+	if (s_small) {
+		if (s_st.demo)
+			snprintf(buf, sizeof(buf), "ADS-B  DEMO");
+		else if (s_st.has_gain)
+			snprintf(buf, sizeof(buf), "ADS-B  %.1f dB", s_st.gain_db);
+		else
+			snprintf(buf, sizeof(buf), "ADS-B");
+		label_text(s_title, buf);
+	} else {
+		label_text(s_title, s_st.demo ? "ADS-B 1090 MHz   DEMO" : "ADS-B 1090 MHz");
+	}
 	static int title_demo = -1;
 	if (title_demo != (int)s_st.demo) {
 		lv_obj_set_style_text_color(s_title, lv_color_hex(s_st.demo ? COL_DEMO : COL_TEXT), 0);
 		title_demo = s_st.demo;
 	}
 	char status[256];
-	snprintf(status, sizeof(status), "%s\n%d aircraft   %lu msg/s   %lu total\n%.2f MS/s   decoder %d%% cpu", s_st.source, n,
+	if (s_small)
+		snprintf(status, sizeof(status), "%s", s_st.source);
+	else
+		snprintf(status, sizeof(status), "%s\n%d aircraft   %lu msg/s   %lu total\n%.2f MS/s   decoder %d%% cpu", s_st.source, n,
 		(unsigned long)s_st.frames_per_s, (unsigned long)s_st.frames_total, s_st.msps, s_st.decode_cpu);
 	label_text(s_status, status);
-	if (s_st.has_gain)
-		snprintf(buf, sizeof(buf), "%.1f dB", s_st.gain_db);
-	else
-		snprintf(buf, sizeof(buf), "--");
-	label_text(s_gain_label, buf);
+	if (s_gain_label) {
+		if (s_st.has_gain)
+			snprintf(buf, sizeof(buf), "%.1f dB", s_st.gain_db);
+		else
+			snprintf(buf, sizeof(buf), "--");
+		label_text(s_gain_label, buf);
+	}
 	if (s_net_label && s_st.has_net) {
 		char nb[96];
 		snprintf(nb, sizeof(nb), LV_SYMBOL_SETTINGS "  %s", s_st.net);
@@ -1410,7 +1812,16 @@ static void layout(void)
 	int h = lv_display_get_vertical_resolution(lv_display_get_default());
 	int sx = 0, sy = 0, px, py, pw, ph;
 
-	if (w >= h) {
+	s_small = w >= h && (h < 300 || w < 600);
+	if (s_small) {
+		s_scope_size = w - h < SMALL_PANEL_W ? w - SMALL_PANEL_W : h;
+		if (s_scope_size < 100)
+			s_scope_size = 100;
+		px = s_scope_size;
+		py = 0;
+		pw = w - s_scope_size;
+		ph = h;
+	} else if (w >= h) {
 		s_scope_size = w - h < PANEL_MIN_W ? w - PANEL_MIN_W : h;
 		if (s_scope_size < SCOPE_MIN)
 			s_scope_size = SCOPE_MIN;
@@ -1428,10 +1839,13 @@ static void layout(void)
 		pw = w;
 		ph = h - s_scope_size;
 	}
-	s_scope_r = s_scope_size / 2 - 20;
-	printf("adsb-radar: screen %dx%d, radar %dx%d\n", w, h, s_scope_size, s_scope_size);
+	s_scope_r = s_scope_size / 2 - (s_small ? 6 : 20);
+	printf("adsb-radar: screen %dx%d, radar %dx%d%s\n", w, h, s_scope_size, s_scope_size, s_small ? ", small layout" : "");
 	build_scope(s_main, sx, sy);
-	build_panel(s_main, px, py, pw, ph);
+	if (s_small)
+		build_panel_small(s_main, px, py, pw, ph);
+	else
+		build_panel(s_main, px, py, pw, ph);
 }
 
 static void relayout(void *arg)

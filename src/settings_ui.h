@@ -13,7 +13,11 @@ typedef struct {
 	void (*out_status)(char *text, size_t len);
 	void (*wifi_open)(void);
 	void (*wifi_status)(char *text, size_t len);
+	bool keys;
 } settings_hooks_t;
 
 void settings_ui_init(const settings_hooks_t *hooks);
 void settings_ui_open(void);
+void settings_ui_about(void);
+bool settings_ui_about_shown(void);
+bool settings_ui_escape(void);

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=ADS-B Radar
+Exec=/usr/bin/adsb-radar --fullscreen
+Terminal=false
+Icon=share/images/adsb-radar.png
+Type=Application

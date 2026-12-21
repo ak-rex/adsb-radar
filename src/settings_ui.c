@@ -27,6 +27,9 @@ static lv_obj_t *s_wifi_label;
 static lv_obj_t *s_kb;
 static lv_group_t *s_keys;
 static lv_timer_t *s_timer;
+static lv_obj_t *s_tab_objs[5];
+static bool s_small;
+static bool s_about_direct;
 
 void settings_ui_init(const settings_hooks_t *hooks)
 {
@@ -86,6 +89,9 @@ static void keys_to(lv_obj_t *ta)
 	lv_group_remove_all_objs(s_keys);
 	if (ta) {
 		lv_group_add_obj(s_keys, ta);
+		for (int i = 0; i < 5; i++)
+			if (s_tab_objs[i])
+				lv_group_add_obj(s_keys, s_tab_objs[i]);
 		lv_group_focus_obj(ta);
 	}
 	for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
@@ -126,6 +132,8 @@ static void kb_cb(lv_event_t *e)
 static void feed_focus_cb(lv_event_t *e)
 {
 	(void)e;
+	if (s_small)
+		return;
 	lv_obj_set_hidden(s_kb, false);
 	lv_keyboard_set_textarea(s_kb, s_feed);
 }
@@ -151,20 +159,28 @@ static void wifi_cb(lv_event_t *e)
 		s_h.wifi_open();
 }
 
+static void close_all(void);
+
 static void about_close_cb(lv_event_t *e)
 {
 	(void)e;
 	if (!s_about)
 		return;
+	if (s_about_direct) {
+		close_all();
+		return;
+	}
 	lv_screen_load(s_root);
 	lv_obj_delete_async(s_about);
 	s_about = NULL;
+	keys_to(s_feed);
 }
 
 static void about_cb(lv_event_t *e)
 {
 	(void)e;
 	kb_hide();
+	keys_to(NULL);
 	int w = lv_display_get_horizontal_resolution(lv_display_get_default());
 	int h = lv_display_get_vertical_resolution(lv_display_get_default());
 	s_about = screen();
@@ -176,14 +192,15 @@ static void about_cb(lv_event_t *e)
 	lv_obj_set_size(col, w, LV_SIZE_CONTENT);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_row(col, 10, 0);
+	bool small = h < 300 || w < 500;
+	lv_obj_set_style_pad_row(col, small ? 3 : 10, 0);
 	lv_obj_set_clickable(col, false);
 	lv_obj_center(col);
 
 	lv_obj_t *logo = lv_image_create(col);
 	lv_image_set_src(logo, &ak_rex_logo);
 	int lw = ak_rex_logo.header.w, lh = ak_rex_logo.header.h;
-	int room_w = w - 40, room_h = h - 200;
+	int room_w = w - 40, room_h = h - (small ? 86 : 200);
 	int scale = 256;
 	if (lw > room_w)
 		scale = 256 * room_w / lw;
@@ -197,16 +214,18 @@ static void about_cb(lv_event_t *e)
 		lv_image_set_inner_align(logo, LV_IMAGE_ALIGN_CENTER);
 	}
 
-	lv_obj_t *name = label(col, &lv_font_montserrat_20, 0xeae6e6);
+	const lv_font_t *big = small ? &lv_font_montserrat_14 : &lv_font_montserrat_20;
+	const lv_font_t *note = small ? &lv_font_montserrat_12 : &lv_font_montserrat_14;
+	lv_obj_t *name = label(col, big, 0xeae6e6);
 	lv_label_set_text(name, "AK-Rex");
-	lv_obj_t *site = label(col, &lv_font_montserrat_20, COL_RED);
+	lv_obj_t *site = label(col, big, COL_RED);
 	lv_label_set_text(site, "ak-rex.com");
 	if (s_h.app && s_h.app[0]) {
-		lv_obj_t *app = label(col, &lv_font_montserrat_14, COL_DIM);
+		lv_obj_t *app = label(col, note, COL_DIM);
 		lv_label_set_text(app, s_h.app);
 	}
-	lv_obj_t *hint = label(col, &lv_font_montserrat_14, COL_DIM);
-	lv_label_set_text(hint, "tap anywhere to go back");
+	lv_obj_t *hint = label(col, note, COL_DIM);
+	lv_label_set_text(hint, s_h.keys ? "tap or press a key to go back" : "tap anywhere to go back");
 	lv_screen_load(s_about);
 }
 
@@ -223,6 +242,8 @@ static void close_all(void)
 	lv_obj_delete_async(s_root);
 	s_root = NULL;
 	s_feed = s_feed_note = s_out_sw = s_out_note = s_wifi_label = s_kb = NULL;
+	memset(s_tab_objs, 0, sizeof(s_tab_objs));
+	s_about_direct = false;
 }
 
 static void close_cb(lv_event_t *e)
@@ -281,6 +302,119 @@ static void update(lv_timer_t *t)
 	}
 }
 
+static lv_obj_t *small_button(lv_obj_t *parent, const char *text, int w, int h, lv_event_cb_t cb)
+{
+	lv_obj_t *l;
+	lv_obj_t *b = button(parent, text, w, cb, &l);
+	lv_obj_set_height(b, h);
+	lv_obj_set_style_pad_all(b, 0, 0);
+	lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
+	lv_obj_set_width(l, w - 6);
+	lv_obj_center(l);
+	return b;
+}
+
+static void open_small(int w, int h)
+{
+	int x = 8, rw = w - 16;
+	s_back = lv_screen_active();
+	s_root = screen();
+
+	lv_obj_t *title = label(s_root, &lv_font_montserrat_14, COL_TEXT);
+	lv_label_set_text(title, LV_SYMBOL_SETTINGS "  Settings");
+	lv_obj_set_pos(title, x, 8);
+	lv_obj_t *close = small_button(s_root, LV_SYMBOL_CLOSE " Close", 64, 24, close_cb);
+	lv_obj_set_pos(close, x + rw - 64, 4);
+	lv_obj_t *ab = small_button(s_root, "About", 58, 24, about_cb);
+	lv_obj_set_pos(ab, x + rw - 64 - 64, 4);
+
+	lv_obj_t *fl = label(s_root, &lv_font_montserrat_12, COL_TEXT);
+	lv_label_set_text(fl, "Feed in: IP, host or host:port");
+	lv_obj_set_pos(fl, x, 34);
+	lv_obj_set_width(fl, rw);
+	lv_label_set_long_mode(fl, LV_LABEL_LONG_DOT);
+	s_feed = lv_textarea_create(s_root);
+	lv_obj_set_pos(s_feed, x, 50);
+	lv_obj_set_size(s_feed, rw - 60, 30);
+	lv_obj_set_style_pad_ver(s_feed, 5, 0);
+	lv_obj_set_style_pad_hor(s_feed, 6, 0);
+	lv_textarea_set_one_line(s_feed, true);
+	lv_textarea_set_max_length(s_feed, 79);
+	lv_textarea_set_placeholder_text(s_feed, "e.g. 192.168.1.50");
+	lv_obj_set_style_text_font(s_feed, &lv_font_montserrat_14, 0);
+	if (s_h.feed_get) {
+		char cur[80];
+		s_h.feed_get(cur, sizeof(cur));
+		lv_textarea_set_text(s_feed, cur);
+	}
+	lv_obj_add_event_cb(s_feed, feed_ready_cb, LV_EVENT_READY, NULL);
+	lv_obj_t *set = small_button(s_root, LV_SYMBOL_OK " Set", 54, 30, set_cb);
+	lv_obj_set_pos(set, x + rw - 54, 50);
+	s_feed_note = label(s_root, &lv_font_montserrat_12, COL_SEL);
+	lv_obj_set_pos(s_feed_note, x, 84);
+	lv_obj_set_width(s_feed_note, rw);
+	lv_label_set_long_mode(s_feed_note, LV_LABEL_LONG_DOT);
+	lv_label_set_text(s_feed_note, "");
+
+	lv_obj_t *ol = label(s_root, &lv_font_montserrat_12, COL_TEXT);
+	lv_label_set_text(ol, "Feed out: share the dongle");
+	lv_obj_set_pos(ol, x, 106);
+	s_out_sw = lv_switch_create(s_root);
+	lv_obj_set_pos(s_out_sw, x + rw - 46, 102);
+	lv_obj_set_size(s_out_sw, 46, 22);
+	lv_obj_set_style_bg_color(s_out_sw, lv_color_hex(COL_RING), LV_PART_INDICATOR | LV_STATE_CHECKED);
+	if (s_h.out_get && s_h.out_get())
+		lv_obj_add_state(s_out_sw, LV_STATE_CHECKED);
+	lv_obj_add_event_cb(s_out_sw, out_cb, LV_EVENT_VALUE_CHANGED, NULL);
+	s_out_note = label(s_root, &lv_font_montserrat_12, COL_SEL);
+	lv_obj_set_pos(s_out_note, x, 128);
+	lv_obj_set_width(s_out_note, rw);
+	lv_label_set_long_mode(s_out_note, LV_LABEL_LONG_DOT);
+	lv_label_set_text(s_out_note, "");
+	if (s_h.keys) {
+		lv_obj_t *hint = label(s_root, &lv_font_montserrat_12, COL_DIM);
+		lv_label_set_text(hint, "Tab: next   Enter: set   Esc: close");
+		lv_obj_set_pos(hint, x, h - 18);
+	}
+
+	s_kb = lv_keyboard_create(s_root);
+	lv_keyboard_set_textarea(s_kb, s_feed);
+	lv_obj_set_hidden(s_kb, true);
+	s_tab_objs[0] = set;
+	s_tab_objs[1] = s_out_sw;
+	s_tab_objs[2] = ab;
+	s_tab_objs[3] = close;
+}
+
+bool settings_ui_about_shown(void)
+{
+	return s_about && lv_screen_active() == s_about;
+}
+
+bool settings_ui_escape(void)
+{
+	if (s_about) {
+		about_close_cb(NULL);
+		return true;
+	}
+	if (s_root) {
+		close_all();
+		return true;
+	}
+	return false;
+}
+
+void settings_ui_about(void)
+{
+	if (s_about)
+		return;
+	if (!s_root) {
+		settings_ui_open();
+		s_about_direct = true;
+	}
+	about_cb(NULL);
+}
+
 void settings_ui_open(void)
 {
 	if (s_root)
@@ -291,6 +425,15 @@ void settings_ui_open(void)
 	}
 	int w = lv_display_get_horizontal_resolution(lv_display_get_default());
 	int h = lv_display_get_vertical_resolution(lv_display_get_default());
+	s_small = h < 300 || w < 500;
+	if (s_small) {
+		open_small(w, h);
+		keys_to(s_feed);
+		update(NULL);
+		s_timer = lv_timer_create(update, 500, NULL);
+		lv_screen_load(s_root);
+		return;
+	}
 	int rw = w - 48 < ROW_W ? w - 48 : ROW_W;
 	int x = (w - rw) / 2;
 	int kh = h * 45 / 100;
@@ -338,6 +481,7 @@ void settings_ui_open(void)
 	lv_obj_add_event_cb(s_feed, feed_ready_cb, LV_EVENT_READY, NULL);
 	lv_obj_t *set = button(s_root, LV_SYMBOL_OK "  Set", 130, set_cb, NULL);
 	lv_obj_set_pos(set, x + rw - 130, y + 50);
+	s_tab_objs[0] = set;
 
 	y += 112;
 	lv_obj_t *ol = label(s_root, &lv_font_montserrat_16, COL_TEXT);
@@ -350,6 +494,7 @@ void settings_ui_open(void)
 	if (s_h.out_get && s_h.out_get())
 		lv_obj_add_state(s_out_sw, LV_STATE_CHECKED);
 	lv_obj_add_event_cb(s_out_sw, out_cb, LV_EVENT_VALUE_CHANGED, NULL);
+	s_tab_objs[1] = s_out_sw;
 	s_out_note = label(s_root, &lv_font_montserrat_14, COL_SEL);
 	lv_obj_set_pos(s_out_note, x, y + 40);
 	lv_obj_set_width(s_out_note, rw);
@@ -364,6 +509,8 @@ void settings_ui_open(void)
 	}
 	lv_obj_t *ab = button(s_root, LV_SYMBOL_LIST "  About", rw, about_cb, NULL);
 	lv_obj_set_pos(ab, x, y);
+	s_tab_objs[2] = ab;
+	s_tab_objs[3] = close;
 
 	s_kb = lv_keyboard_create(s_root);
 	lv_obj_set_size(s_kb, w, kh);

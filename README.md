@@ -13,16 +13,35 @@ A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io)
 - **Settings** (top right): the feed-in address, the feed-out switch and **About** (see [Network feed](#network-feed)).
 - With no dongle connected it shows labelled DEMO traffic (`--no-demo` turns that off).
 
+## Keys
+
+| Key | What it does |
+|---|---|
+| Tab / Shift+Tab | Next / previous plane on the radar, closest first, with its details card |
+| Backspace | Back to the plane list |
+| Arrows | Move the map a third of the radar (F, X, Z, C on the Cardputer Zero, like its launcher) |
+| Enter | Re-centre after moving the map |
+| + / - | Zoom in / out (= works for +) |
+| G / Shift+G | Gain up / down |
+| P | Photo of the selected plane, on small screens |
+| S | Settings: Tab moves between the fields, Enter sets the feed, Esc closes |
+| A | About (any key goes back) |
+| Q, Esc | Quit |
+
 ## Screen
 
 | Situation | What it does |
 |---|---|
-| A desktop is running (`DISPLAY` or `WAYLAND_DISPLAY` set) | Opens a 1024x600 window (SDL), mouse or touch through the desktop. `--size WxH` for another size. The window can be resized or maximised and the layout follows (smallest 640x400). |
-| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch and mouse from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor, shown once it moves, that follows the screen's rotation and stops at its edges; mice plugged in later are picked up within 2 s |
+| A desktop is running (`DISPLAY` or `WAYLAND_DISPLAY` set) | Opens a 1024x600 window (SDL), mouse or touch through the desktop. `--size WxH` for another size. The window can be resized or maximised and the layout follows (smallest 320x170). |
+| No desktop (console only) | Fullscreen on `/dev/fb0`, turned the same way as the console (`fbcon=rotate:N`), touch and mouse from `/dev/input`. A mouse or trackball (the uConsole's) gets a small cursor, shown once it moves, that follows the screen's rotation and stops at its edges; mice plugged in later are picked up within 2 s. Keyboards are taken over while it runs, so keys don't reach the console behind it |
 
 `--window` and `--fullscreen` override the choice. Fullscreen while a desktop is running fights the desktop for the screen, so don't.
 
-**Layout:** on a wide screen the radar is a square as tall as the screen and the panel fills the rest (at least 360 px wide; the radar shrinks if it has to). On a tall screen the radar sits on top and the panel goes underneath. 1024x600 looks exactly like the CrowPanel; 1280x480 (DevTerm) gets a 480 px radar and 11 table rows.
+**Layout:** on a wide screen the radar is a square as tall as the screen and the panel fills the rest (at least 360 px wide; the radar shrinks if it has to). On a tall screen the radar sits on top and the panel goes underneath. 1024x600 looks exactly like the CrowPanel; 1280x480 (DevTerm) gets a 480 px radar and 11 table rows. Screens under 300 px tall or 600 wide (the Cardputer Zero's 320x170, or a small window) get a compact layout: the radar on the left with small zoom buttons, and on the right the receiver, the aircraft count and a short list (flight, altitude, distance), or the selected plane's registration, type, altitude, speed, vertical rate, track, squawk and distance. P swaps that for the photo. Settings and About shrink to fit, and the on-screen keyboard stays hidden.
+
+## Cardputer Zero
+
+On the M5Stack Cardputer Zero it's in the APPLaunch launcher as **ADS-B Radar** and runs fullscreen on its 320x170 screen. The Cardputer has no receiver of its own: plug an RTL-SDR into its USB port, or set a Beast feed from another receiver under Settings (S). Esc or Q goes back to the launcher.
 
 ## Options
 
@@ -109,7 +128,7 @@ Live data on the card, updated every second; a `-` means the plane hasn't sent i
 Messages read for this: ADS-B identification (category), airborne position (baro and GPS altitude), velocity (ground speed, airspeed, heading, vertical rate, GPS altitude difference), aircraft status (squawk, emergency) and target state (autopilot), plus Mode S surveillance replies (DF4/5/20/21) for the squawk and altitude of planes already tracked. Those replies have no checksum of their own, so a reply is only used when its address matches a tracked plane, and a squawk only after it's been seen twice in a row.
 
 - Lookups happen only when you tap a plane, one at a time, in the background, so the radar never stalls. The last 32 planes are kept in memory; photos are never written to disk.
-- Planespotters wants a contact in the User-Agent, so every request says `adsb-radar/0.8 (+https://github.com/ak-rex)`.
+- Planespotters wants a contact in the User-Agent, so every request says `adsb-radar/0.9 (+https://github.com/ak-rex)`.
 - No route (origin and destination): the only free source found, hexdb.io, needs a paid plan for any published app.
 - The owner is the registered owner from the database, which for airliners is often a bank or leasing trust rather than the airline.
 - Privacy: tapping a plane tells planespotters.net which aircraft you're receiving, and map downloads tell OpenStreetMap or CARTO which area you're looking at; both hint at roughly where you are. `--offline` stops every internet request (an already downloaded database and tiles are still used); a `--beast-in` feed on your own network still works.
@@ -117,7 +136,7 @@ Messages read for this: ADS-B identification (category), airborne position (baro
 ## Permissions
 
 - **The dongle:** `librtlsdr0`'s udev rules give the `plugdev` group access, and librtlsdr unloads the DVB-T TV driver from the dongle by itself, so no blacklist is needed. "no permission" on screen means the user isn't in `plugdev`.
-- **Fullscreen:** the `video` group for `/dev/fb0` and the `input` group for touch and mouse.
+- **Fullscreen:** the `video` group for `/dev/fb0` and the `input` group for touch, mouse and keyboard.
 
 ## Building
 
@@ -154,7 +173,7 @@ For x86, build with `CC=gcc`, install `build/x86_64-linux-gnu/adsb-radar` instea
 
 ## Releases
 
-`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v0.8` for `VERSION := 0.8`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
+`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v0.9` for `VERSION := 0.9`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
 
 ```sh
 git tag v0.8
@@ -173,11 +192,11 @@ git push origin v0.8
 | `src/settings_ui.c` | The Settings and About screens (the same file as the CrowPanel firmware's) |
 | `src/logo.c` | The AK-Rex logo for About, the PNG as a C array |
 | `src/beast_codec.c` | Beast and raw encoding, and the feed reader (Beast or raw, told apart by the first bytes), shared with the CrowPanel firmware |
-| `src/display.c` | SDL window, or fbdev + evdev fullscreen with console rotation |
+| `src/display.c` | SDL window, or fbdev + evdev fullscreen with console rotation; mice and keyboards (keys for the radar and for typing in Settings) |
 | `src/adsb.c` | The decoder from the CrowPanel firmware, plus category, GPS altitude, airspeed and heading, squawk and emergency, autopilot targets, Mode S replies and signal strength |
 | `tests/adsb_test.c` | Decoder test |
 | `tests/beast_test.c` | Beast codec test: escaping, split reads, resync after junk, raw output, telling Beast/raw/SBS apart, raw and mlat lines |
-| `adsb-radar/` | Package tree: control, binary, menu entry, empty maps folder, icon (SVG plus 48 and 256 px PNGs in `usr/share/icons/hicolor`), man page, changelog, copyright |
+| `adsb-radar/` | Package tree: control, binary, menu entry, empty maps folder, icon (SVG plus 48 and 256 px PNGs in `usr/share/icons/hicolor`), the Cardputer Zero's APPLaunch entry and 100 px icon (`usr/share/APPLaunch`), man page, changelog, copyright |
 
 ## Licence
 

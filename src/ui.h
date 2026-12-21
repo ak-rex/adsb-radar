@@ -69,10 +69,30 @@ typedef struct {
 	bool (*tile_carto)(const char *style);
 	void (*tile_want)(const char *style, int z, int x, int y);
 	unsigned (*tile_landed)(void);
+	void (*about_open)(void);
+	void (*quit)(void);
 } ui_config_t;
+
+enum {
+	UI_KEY_UP = 0x100,
+	UI_KEY_DOWN,
+	UI_KEY_LEFT,
+	UI_KEY_RIGHT,
+	UI_KEY_ENTER,
+	UI_KEY_ESC,
+	UI_KEY_TAB,
+	UI_KEY_BACKTAB,
+	UI_KEY_BACK,
+	UI_KEY_ZOOM_IN,
+	UI_KEY_ZOOM_OUT,
+	UI_KEY_GAIN_UP,
+	UI_KEY_GAIN_DOWN,
+	UI_KEY_OTHER,
+};
 
 typedef int (*ui_snapshot_fn)(ui_plane_t *out, int max, ui_status_t *status);
 typedef void (*ui_gain_fn)(int step);
 
 void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot, ui_gain_fn gain);
 void ui_wheel(int steps, int32_t x, int32_t y);
+bool ui_key(int key);

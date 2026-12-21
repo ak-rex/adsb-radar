@@ -11,12 +11,15 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "display.h"
+#include "settings_ui.h"
 #include "ui.h"
 #include <SDL2/SDL.h>
 
 #define FBCON_ROTATE_PATH "/sys/class/graphics/fbcon/rotate"
 #define CURSOR_SIZE 12
 #define MAX_MICE 4
+#define MAX_KBDS 4
+#define KEYQ 32
 #define BITS_LONG (8 * sizeof(long))
 #define HAS_BIT(b, n) (((b)[(n) / BITS_LONG] >> ((n) % BITS_LONG)) & 1)
 
@@ -30,9 +33,23 @@ typedef struct {
 	lv_obj_t *cursor;
 } mouse_t;
 
+typedef struct {
+	int fd;
+	char path[300];
+	bool tca;
+	bool shift;
+} kbd_t;
+
 static int s_console_fd = -1;
 static lv_display_t *s_disp;
 static mouse_t s_mice[MAX_MICE];
+static kbd_t s_kbds[MAX_KBDS];
+static int s_keyq[KEYQ];
+static int s_keyq_n;
+static uint32_t s_lvq[KEYQ];
+static int s_lvq_n;
+static uint32_t s_lv_key;
+static bool s_lv_down;
 static float s_wheel;
 static int32_t s_wheel_x;
 static int32_t s_wheel_y;
@@ -187,6 +204,229 @@ static bool is_mouse(int fd)
 	return HAS_BIT(rel, REL_X) && HAS_BIT(rel, REL_Y);
 }
 
+static bool is_keyboard(int fd)
+{
+	unsigned long ev[(EV_MAX + BITS_LONG) / BITS_LONG] = {0};
+	unsigned long key[(KEY_MAX + BITS_LONG) / BITS_LONG] = {0};
+	if (ioctl(fd, EVIOCGBIT(0, sizeof(ev)), ev) < 0 || !HAS_BIT(ev, EV_KEY))
+		return false;
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key)), key) < 0)
+		return false;
+	return HAS_BIT(key, KEY_Q) && HAS_BIT(key, KEY_ENTER);
+}
+
+static int evdev_ui_key(const kbd_t *k, int code)
+{
+	if (k->tca) {
+		switch (code) {
+		case KEY_F:
+			return UI_KEY_UP;
+		case KEY_X:
+			return UI_KEY_DOWN;
+		case KEY_Z:
+			return UI_KEY_LEFT;
+		case KEY_C:
+			return UI_KEY_RIGHT;
+		case KEY_KP8:
+		case KEY_KP9:
+			return UI_KEY_ZOOM_IN;
+		case KEY_KP7:
+			return UI_KEY_ZOOM_OUT;
+		case KEY_KPPLUS:
+		case KEY_KPMINUS:
+			return 0;
+		default:
+			break;
+		}
+	}
+	switch (code) {
+	case KEY_UP:
+		return UI_KEY_UP;
+	case KEY_DOWN:
+		return UI_KEY_DOWN;
+	case KEY_LEFT:
+		return UI_KEY_LEFT;
+	case KEY_RIGHT:
+		return UI_KEY_RIGHT;
+	case KEY_ENTER:
+	case KEY_KPENTER:
+		return UI_KEY_ENTER;
+	case KEY_ESC:
+		return UI_KEY_ESC;
+	case KEY_TAB:
+		return k->shift ? UI_KEY_BACKTAB : UI_KEY_TAB;
+	case KEY_BACKSPACE:
+		return UI_KEY_BACK;
+	case KEY_EQUAL:
+	case KEY_KPPLUS:
+		return UI_KEY_ZOOM_IN;
+	case KEY_MINUS:
+	case KEY_KPMINUS:
+		return UI_KEY_ZOOM_OUT;
+	case KEY_G:
+		return k->shift ? UI_KEY_GAIN_DOWN : UI_KEY_GAIN_UP;
+	case KEY_P:
+		return 'p';
+	case KEY_S:
+		return 's';
+	case KEY_A:
+		return 'a';
+	case KEY_Q:
+		return 'q';
+	case KEY_LEFTCTRL:
+	case KEY_RIGHTCTRL:
+	case KEY_LEFTALT:
+	case KEY_RIGHTALT:
+	case KEY_LEFTMETA:
+	case KEY_RIGHTMETA:
+	case KEY_CAPSLOCK:
+	case KEY_CD:
+	case KEY_DVD:
+		return 0;
+	default:
+		return UI_KEY_OTHER;
+	}
+}
+
+static uint32_t evdev_lv_key(const kbd_t *k, int code)
+{
+	static const struct {
+		int code;
+		char plain;
+		char shifted;
+	} chars[] = {
+		{KEY_1, '1', '!'}, {KEY_2, '2', '@'}, {KEY_3, '3', '#'}, {KEY_4, '4', '$'}, {KEY_5, '5', '%'},
+		{KEY_6, '6', '^'}, {KEY_7, '7', '&'}, {KEY_8, '8', '*'}, {KEY_9, '9', '('}, {KEY_0, '0', ')'},
+		{KEY_Q, 'q', 'Q'}, {KEY_W, 'w', 'W'}, {KEY_E, 'e', 'E'}, {KEY_R, 'r', 'R'}, {KEY_T, 't', 'T'},
+		{KEY_Y, 'y', 'Y'}, {KEY_U, 'u', 'U'}, {KEY_I, 'i', 'I'}, {KEY_O, 'o', 'O'}, {KEY_P, 'p', 'P'},
+		{KEY_A, 'a', 'A'}, {KEY_S, 's', 'S'}, {KEY_D, 'd', 'D'}, {KEY_F, 'f', 'F'}, {KEY_G, 'g', 'G'},
+		{KEY_H, 'h', 'H'}, {KEY_J, 'j', 'J'}, {KEY_K, 'k', 'K'}, {KEY_L, 'l', 'L'}, {KEY_Z, 'z', 'Z'},
+		{KEY_X, 'x', 'X'}, {KEY_C, 'c', 'C'}, {KEY_V, 'v', 'V'}, {KEY_B, 'b', 'B'}, {KEY_N, 'n', 'N'},
+		{KEY_M, 'm', 'M'}, {KEY_DOT, '.', '>'}, {KEY_COMMA, ',', '<'}, {KEY_SEMICOLON, ';', ':'},
+		{KEY_MINUS, '-', '_'}, {KEY_EQUAL, '=', '+'}, {KEY_SLASH, '/', '?'}, {KEY_LEFTBRACE, '[', '{'},
+		{KEY_RIGHTBRACE, ']', '}'}, {KEY_SPACE, ' ', ' '}, {KEY_KPDOT, '.', '.'}, {KEY_KP7, '-', '-'},
+		{KEY_KP8, '+', '+'}, {KEY_KP9, '=', '='},
+	};
+	switch (code) {
+	case KEY_BACKSPACE:
+		return LV_KEY_BACKSPACE;
+	case KEY_DELETE:
+		return LV_KEY_DEL;
+	case KEY_LEFT:
+		return LV_KEY_LEFT;
+	case KEY_RIGHT:
+		return LV_KEY_RIGHT;
+	case KEY_UP:
+		return LV_KEY_UP;
+	case KEY_DOWN:
+		return LV_KEY_DOWN;
+	case KEY_HOME:
+		return LV_KEY_HOME;
+	case KEY_END:
+		return LV_KEY_END;
+	case KEY_ENTER:
+	case KEY_KPENTER:
+		return LV_KEY_ENTER;
+	case KEY_TAB:
+		return k->shift ? LV_KEY_PREV : LV_KEY_NEXT;
+	default:
+		break;
+	}
+	for (size_t i = 0; i < sizeof(chars) / sizeof(chars[0]); i++)
+		if (chars[i].code == code)
+			return (uint32_t)(k->shift ? chars[i].shifted : chars[i].plain);
+	return 0;
+}
+
+static void lv_key_push(uint32_t key)
+{
+	if (key && s_lvq_n < KEYQ)
+		s_lvq[s_lvq_n++] = key;
+}
+
+static void kpad_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+	(void)indev;
+	if (s_lv_down) {
+		s_lv_down = false;
+		data->state = LV_INDEV_STATE_RELEASED;
+	} else if (s_lvq_n) {
+		s_lv_key = s_lvq[0];
+		memmove(s_lvq, s_lvq + 1, sizeof(s_lvq[0]) * (size_t)(s_lvq_n - 1));
+		s_lvq_n--;
+		s_lv_down = true;
+		data->state = LV_INDEV_STATE_PRESSED;
+	} else {
+		data->state = LV_INDEV_STATE_RELEASED;
+	}
+	data->key = s_lv_key;
+	data->continue_reading = s_lv_down || s_lvq_n > 0;
+}
+
+static void read_keys(lv_timer_t *t)
+{
+	(void)t;
+	for (int i = 0; i < MAX_KBDS; i++) {
+		kbd_t *k = &s_kbds[i];
+		struct input_event ev;
+		ssize_t n;
+		while (k->fd >= 0 && (n = read(k->fd, &ev, sizeof(ev))) == (ssize_t)sizeof(ev)) {
+			if (ev.type != EV_KEY)
+				continue;
+			if (ev.code == KEY_LEFTSHIFT || ev.code == KEY_RIGHTSHIFT) {
+				k->shift = ev.value != 0;
+				continue;
+			}
+			if (!ev.value)
+				continue;
+			int key = evdev_ui_key(k, ev.code);
+			if (key && ui_key(key))
+				continue;
+			if (!key)
+				continue;
+			if (settings_ui_about_shown() || ev.code == KEY_ESC) {
+				if (ev.value == 1)
+					settings_ui_escape();
+				continue;
+			}
+			lv_key_push(evdev_lv_key(k, ev.code));
+		}
+		if (k->fd >= 0 && n < 0 && errno != EAGAIN) {
+			close(k->fd);
+			k->fd = -1;
+			k->path[0] = 0;
+		}
+	}
+}
+
+static void add_keyboard(const char *path)
+{
+	kbd_t *slot = NULL;
+	for (int i = 0; i < MAX_KBDS; i++) {
+		if (s_kbds[i].path[0] && strcmp(s_kbds[i].path, path) == 0)
+			return;
+		if (!s_kbds[i].path[0] && !slot)
+			slot = &s_kbds[i];
+	}
+	if (!slot)
+		return;
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	if (!is_keyboard(fd)) {
+		close(fd);
+		return;
+	}
+	char name[128] = "";
+	ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+	ioctl(fd, EVIOCGRAB, 1);
+	slot->fd = fd;
+	snprintf(slot->path, sizeof(slot->path), "%s", path);
+	slot->tca = strstr(name, "tca8418") != NULL;
+	slot->shift = false;
+	printf("adsb-radar: keyboard %s (%s)\n", path, name);
+}
+
 static void find_mice(lv_timer_t *t)
 {
 	(void)t;
@@ -199,6 +439,7 @@ static void find_mice(lv_timer_t *t)
 			continue;
 		char path[300];
 		snprintf(path, sizeof(path), "/dev/input/%s", e->d_name);
+		add_keyboard(path);
 		mouse_t *slot = NULL;
 		bool known = false;
 		for (int i = 0; i < MAX_MICE; i++) {
@@ -242,13 +483,61 @@ static void drop_indev(void *arg)
 static void on_input(lv_indev_t *indev, lv_evdev_type_t type, void *user_data)
 {
 	(void)user_data;
-	if (type == LV_EVDEV_TYPE_REL)
+	if (type == LV_EVDEV_TYPE_REL || type == LV_EVDEV_TYPE_KEY)
 		lv_async_call(drop_indev, indev);
+}
+
+static int sdl_key(const SDL_KeyboardEvent *k)
+{
+	bool shift = (k->keysym.mod & KMOD_SHIFT) != 0;
+	switch (k->keysym.sym) {
+	case SDLK_UP:
+		return UI_KEY_UP;
+	case SDLK_DOWN:
+		return UI_KEY_DOWN;
+	case SDLK_LEFT:
+		return UI_KEY_LEFT;
+	case SDLK_RIGHT:
+		return UI_KEY_RIGHT;
+	case SDLK_RETURN:
+	case SDLK_KP_ENTER:
+		return UI_KEY_ENTER;
+	case SDLK_ESCAPE:
+		return UI_KEY_ESC;
+	case SDLK_TAB:
+		return shift ? UI_KEY_BACKTAB : UI_KEY_TAB;
+	case SDLK_BACKSPACE:
+		return UI_KEY_BACK;
+	case SDLK_EQUALS:
+	case SDLK_PLUS:
+	case SDLK_KP_PLUS:
+		return UI_KEY_ZOOM_IN;
+	case SDLK_MINUS:
+	case SDLK_KP_MINUS:
+		return UI_KEY_ZOOM_OUT;
+	case SDLK_g:
+		return shift ? UI_KEY_GAIN_DOWN : UI_KEY_GAIN_UP;
+	case SDLK_p:
+		return 'p';
+	case SDLK_s:
+		return 's';
+	case SDLK_a:
+		return 'a';
+	case SDLK_q:
+		return 'q';
+	default:
+		return k->keysym.sym >= SDLK_LCTRL && k->keysym.sym <= SDLK_RGUI ? 0 : UI_KEY_OTHER;
+	}
 }
 
 static int wheel_watch(void *user, SDL_Event *ev)
 {
 	(void)user;
+	if (ev->type == SDL_KEYDOWN) {
+		int k = sdl_key(&ev->key);
+		if (k && s_keyq_n < KEYQ)
+			s_keyq[s_keyq_n++] = k;
+	}
 	if (ev->type == SDL_MOUSEWHEEL) {
 		float y = ev->wheel.preciseY;
 		if (ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
@@ -263,6 +552,15 @@ static int wheel_watch(void *user, SDL_Event *ev)
 static void wheel_timer(lv_timer_t *t)
 {
 	(void)t;
+	int keys[KEYQ], nk = s_keyq_n;
+	memcpy(keys, s_keyq, sizeof(int) * (size_t)nk);
+	s_keyq_n = 0;
+	for (int i = 0; i < nk; i++) {
+		if (ui_key(keys[i]))
+			continue;
+		if (settings_ui_about_shown() || keys[i] == UI_KEY_ESC)
+			settings_ui_escape();
+	}
 	int steps = (int)s_wheel;
 	if (!steps)
 		return;
@@ -277,7 +575,7 @@ static lv_display_t *window_start(const display_opts_t *o)
 		return NULL;
 	lv_sdl_window_set_title(disp, "ADS-B Radar");
 	lv_sdl_window_set_resizeable(disp, true);
-	SDL_SetWindowMinimumSize(lv_sdl_window_get_window(disp), 640, 400);
+	SDL_SetWindowMinimumSize(lv_sdl_window_get_window(disp), 320, 170);
 	lv_sdl_mouse_create();
 	lv_sdl_keyboard_create();
 	SDL_AddEventWatch(wheel_watch, NULL);
@@ -306,6 +604,13 @@ static lv_display_t *fullscreen_start(const display_opts_t *o)
 	s_disp = disp;
 	for (int i = 0; i < MAX_MICE; i++)
 		s_mice[i].fd = -1;
+	for (int i = 0; i < MAX_KBDS; i++)
+		s_kbds[i].fd = -1;
+	lv_indev_t *kpad = lv_indev_create();
+	lv_indev_set_type(kpad, LV_INDEV_TYPE_KEYPAD);
+	lv_indev_set_read_cb(kpad, kpad_read);
+	lv_indev_set_display(kpad, disp);
+	lv_timer_create(read_keys, 20, NULL);
 	if (lv_evdev_discovery_start(on_input, NULL) != LV_RESULT_OK)
 		fprintf(stderr, "adsb-radar: no touch or mouse input (is your user in the input group?)\n");
 	find_mice(NULL);
@@ -326,6 +631,13 @@ lv_display_t *display_start(const display_opts_t *o)
 
 void display_stop(void)
 {
+	for (int i = 0; i < MAX_KBDS; i++) {
+		if (s_kbds[i].path[0] && s_kbds[i].fd >= 0) {
+			ioctl(s_kbds[i].fd, EVIOCGRAB, 0);
+			close(s_kbds[i].fd);
+			s_kbds[i].fd = -1;
+		}
+	}
 	if (s_console_fd >= 0) {
 		ioctl(s_console_fd, KDSETMODE, KD_TEXT);
 		close(s_console_fd);
