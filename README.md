@@ -2,8 +2,6 @@
 
 A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in an RTL-SDR dongle and it tunes to 1090 MHz, decodes the planes itself and draws them on a map. It can also show the traffic from another receiver's Beast feed, and serve its own. It's the Linux port of the CrowPanel ESP32-P4 firmware in [ak-rex/ESP-32](https://github.com/ak-rex/ESP-32/tree/main/CrowPanel-P4/adsb-radar): the same screen, and the same decoder extended to read more message types. Runs on arm64 (uConsole, DevTerm, Raspberry Pi) and x86-64.
 
-**Status: 0.7. Built for arm64 and amd64. Tested on x86 in a window: demo traffic and map tiles at 1024x600, 1280x480 and 1280x720, a live RTL-SDR (30+ aircraft), plane details (photos, database, offline mode), map tiles downloading into an empty maps folder, a Beast feed from the CrowPanel (with no local dongle), and Beast and raw output. Mouse-wheel zoom tested on an x86 desktop. Also tested on a uConsole (arm64), on the desktop and fullscreen on the framebuffer with the trackball. Not yet tested: `--net-out` with a local dongle (only with test frames), unplugging the dongle, a touchscreen on the framebuffer.**
-
 ## What you see
 
 - **Radar:** north-up scope over the map tiles, centred on the middle of the traffic (the median plane position, settling once five planes are heard, so one far-away plane doesn't pull it off), three range rings in nautical miles, each plane as an arrow along its track with its callsign and flight level. Planes not heard for 20 s are dimmed.
@@ -111,7 +109,7 @@ Live data on the card, updated every second; a `-` means the plane hasn't sent i
 Messages read for this: ADS-B identification (category), airborne position (baro and GPS altitude), velocity (ground speed, airspeed, heading, vertical rate, GPS altitude difference), aircraft status (squawk, emergency) and target state (autopilot), plus Mode S surveillance replies (DF4/5/20/21) for the squawk and altitude of planes already tracked. Those replies have no checksum of their own, so a reply is only used when its address matches a tracked plane, and a squawk only after it's been seen twice in a row.
 
 - Lookups happen only when you tap a plane, one at a time, in the background, so the radar never stalls. The last 32 planes are kept in memory; photos are never written to disk.
-- Planespotters wants a contact in the User-Agent, so every request says `adsb-radar/0.7 (+https://github.com/ak-rex)`.
+- Planespotters wants a contact in the User-Agent, so every request says `adsb-radar/0.8 (+https://github.com/ak-rex)`.
 - No route (origin and destination): the only free source found, hexdb.io, needs a paid plan for any published app.
 - The owner is the registered owner from the database, which for airliners is often a bank or leasing trust rather than the airline.
 - Privacy: tapping a plane tells planespotters.net which aircraft you're receiving, and map downloads tell OpenStreetMap or CARTO which area you're looking at; both hint at roughly where you are. `--offline` stops every internet request (an already downloaded database and tiles are still used); a `--beast-in` feed on your own network still works.
@@ -156,11 +154,11 @@ For x86, build with `CC=gcc`, install `build/x86_64-linux-gnu/adsb-radar` instea
 
 ## Releases
 
-`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v0.7` for `VERSION := 0.7`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
+`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v0.8` for `VERSION := 0.8`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
 
 ```sh
-git tag v0.7
-git push origin v0.7
+git tag v0.8
+git push origin v0.8
 ```
 
 ## Files

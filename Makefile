@@ -1,4 +1,4 @@
-VERSION := 0.7
+VERSION := 0.8
 
 CC      ?= aarch64-linux-gnu-gcc
 ifeq ($(origin CC),default)

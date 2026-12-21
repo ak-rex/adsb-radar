@@ -476,14 +476,12 @@ static void build_scope(lv_obj_t *scr, int x, int y)
 	for (int i = 0; i < MAX_UNDER; i++) {
 		s_under[i] = lv_image_create(s_map);
 		lv_image_set_pivot(s_under[i], 0, 0);
-		lv_obj_set_style_image_opa(s_under[i], 225, 0);
 		lv_obj_set_hidden(s_under[i], true);
 		plain(s_under[i]);
 	}
 	for (int i = 0; i < MAX_TILES; i++) {
 		s_tiles[i] = lv_image_create(s_map);
 		lv_image_set_pivot(s_tiles[i], 0, 0);
-		lv_obj_set_style_image_opa(s_tiles[i], 225, 0);
 		lv_obj_set_hidden(s_tiles[i], true);
 		plain(s_tiles[i]);
 	}
@@ -1043,7 +1041,6 @@ static int place_tiles(lv_obj_t **pool, int pool_n, int zt, int *missing)
 			snprintf(path, sizeof(path), "S:%s/%s/%d/%d/%d.png", s_cfg.maps_dir, s_style, zt, wx, ty);
 			lv_image_set_src(img, path);
 			lv_image_set_scale(img, (uint32_t)(LV_SCALE_NONE * k));
-			lv_obj_set_style_image_opa(img, strcmp(s_style, "osm") == 0 ? 190 : 225, 0);
 			lv_obj_set_pos(img, (int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + tx * TILE * k - s_cwx),
 				(int32_t)lround(MAP_MARGIN + s_scope_size / 2.0 + ty * TILE * k - s_cwy));
 			lv_obj_set_hidden(img, false);
