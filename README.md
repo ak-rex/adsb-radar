@@ -2,6 +2,8 @@
 
 A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io) (v9.6). Plug in an RTL-SDR dongle and it tunes to 1090 MHz, decodes the planes itself and draws them on a map. It can also show the traffic from another receiver's Beast feed, and serve its own. It's the Linux port of the CrowPanel ESP32-P4 firmware in [ak-rex/ESP-32](https://github.com/ak-rex/ESP-32/tree/main/CrowPanel-P4/adsb-radar): the same screen, and the same decoder extended to read more message types. Runs on arm64 (uConsole, DevTerm, Raspberry Pi) and x86-64.
 
+![adsb-radar in a 1024x600 window with six aircraft, one selected with its photo and details](screenshot.png)
+
 ## What you see
 
 - **Radar:** north-up scope over the map tiles, centred on the middle of the traffic (the median plane position, settling once five planes are heard, so one far-away plane doesn't pull it off), three range rings in nautical miles, each plane as an arrow along its track with its callsign and flight level. Planes not heard for 20 s are dimmed.
@@ -196,6 +198,7 @@ git push origin v0.8
 | `src/adsb.c` | The decoder from the CrowPanel firmware, plus category, GPS altitude, airspeed and heading, squawk and emergency, autopilot targets, Mode S replies and signal strength |
 | `tests/adsb_test.c` | Decoder test |
 | `tests/beast_test.c` | Beast codec test: escaping, split reads, resync after junk, raw output, telling Beast/raw/SBS apart, raw and mlat lines |
+| `screenshot.png` | The picture at the top of this README: the 1024x600 window with simulated traffic over New York and one plane's details card |
 | `adsb-radar/` | Package tree: control, binary, menu entry, empty maps folder, icon (SVG plus 48 and 256 px PNGs in `usr/share/icons/hicolor`), the Cardputer Zero's APPLaunch entry and 100 px icon (`usr/share/APPLaunch`), man page, changelog, copyright |
 
 ## Licence
