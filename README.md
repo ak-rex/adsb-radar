@@ -72,7 +72,7 @@ Without `--home` the centre follows the planes: it moves to their average positi
 
 Tiles are `STYLE/Z/X/Y.png`, the same as the CrowPanel SD card. It looks in `~/.local/share/adsb-radar/maps` first, then `/usr/share/adsb-radar/maps`, or wherever `--maps` points.
 
-- **Starter packs** (zoom 0-6, whole world): `atlas`, `dark-matter-brown`, `osm`, `positron` from images.ak-rex.com, e.g. `https://images.ak-rex.com/download/dark-matter-brown.zip`. Each zip holds `maps/STYLE/`, so unzip it into `~/.local/share/adsb-radar/`.
+- **Starter packs** (zoom 0-6, whole world): `atlas`, `dark-matter-brown`, `osm`, `positron` from [ak-rex.com](https://ak-rex.com): open Custom OS Images and Software, then Misc. Software. Each zip holds `maps/STYLE/`, so unzip it into `~/.local/share/adsb-radar/`.
 - **Detail for your area:** download a region from download.tiles.coalition.space and unzip it into `~/.local/share/adsb-radar/maps/STYLE/`.
 
 When a zoom level is missing it stretches the deepest one it has, and fills gaps from the next coarser level. The credit for the style shows bottom right.
