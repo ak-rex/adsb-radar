@@ -24,6 +24,7 @@ static lv_obj_t *s_feed_note;
 static lv_obj_t *s_out_sw;
 static lv_obj_t *s_out_note;
 static lv_obj_t *s_wifi_label;
+static lv_obj_t *s_home_label;
 static lv_obj_t *s_kb;
 static lv_group_t *s_keys;
 static lv_timer_t *s_timer;
@@ -151,6 +152,22 @@ static void out_cb(lv_event_t *e)
 		s_h.out_set(lv_obj_has_state(s_out_sw, LV_STATE_CHECKED));
 }
 
+static void home_text(void)
+{
+	if (s_h.home_get)
+		set_text(s_home_label, s_h.home_get() ? "Clear home" : s_small ? "Set home" : "Set home to map centre");
+}
+
+static void home_cb(lv_event_t *e)
+{
+	(void)e;
+	kb_hide();
+	if (s_h.home_set(!s_h.home_get()))
+		home_text();
+	else
+		set_text(s_home_label, "No map yet");
+}
+
 static void wifi_cb(lv_event_t *e)
 {
 	(void)e;
@@ -241,7 +258,7 @@ static void close_all(void)
 	s_about = NULL;
 	lv_obj_delete_async(s_root);
 	s_root = NULL;
-	s_feed = s_feed_note = s_out_sw = s_out_note = s_wifi_label = s_kb = NULL;
+	s_feed = s_feed_note = s_out_sw = s_out_note = s_wifi_label = s_home_label = s_kb = NULL;
 	memset(s_tab_objs, 0, sizeof(s_tab_objs));
 	s_about_direct = false;
 }
@@ -300,6 +317,7 @@ static void update(lv_timer_t *t)
 		snprintf(line, sizeof(line), LV_SYMBOL_WIFI "  Wi-Fi: %s", buf);
 		set_text(s_wifi_label, line);
 	}
+	home_text();
 }
 
 static lv_obj_t *small_button(lv_obj_t *parent, const char *text, int w, int h, lv_event_cb_t cb)
@@ -327,6 +345,12 @@ static void open_small(int w, int h)
 	lv_obj_set_pos(close, x + rw - 64, 4);
 	lv_obj_t *ab = small_button(s_root, "About", 58, 24, about_cb);
 	lv_obj_set_pos(ab, x + rw - 64 - 64, 4);
+	lv_obj_t *hb = NULL;
+	if (s_h.home_get && s_h.home_set) {
+		hb = small_button(s_root, "", 76, 24, home_cb);
+		lv_obj_set_pos(hb, x + rw - 64 - 64 - 82, 4);
+		s_home_label = lv_obj_get_child(hb, 0);
+	}
 
 	lv_obj_t *fl = label(s_root, &lv_font_montserrat_12, COL_TEXT);
 	lv_label_set_text(fl, "Feed in: IP, host or host:port");
@@ -384,6 +408,7 @@ static void open_small(int w, int h)
 	s_tab_objs[1] = s_out_sw;
 	s_tab_objs[2] = ab;
 	s_tab_objs[3] = close;
+	s_tab_objs[4] = hb;
 }
 
 bool settings_ui_about_shown(void)
@@ -507,7 +532,14 @@ void settings_ui_open(void)
 		lv_obj_set_pos(wb, x, y);
 		y += 52;
 	}
-	lv_obj_t *ab = button(s_root, LV_SYMBOL_LIST "  About", rw, about_cb, NULL);
+	int aw = rw;
+	if (s_h.home_get && s_h.home_set) {
+		aw = (rw - 12) / 2;
+		lv_obj_t *hb = button(s_root, "", aw, home_cb, &s_home_label);
+		lv_obj_set_pos(hb, x + rw - aw, y);
+		s_tab_objs[4] = hb;
+	}
+	lv_obj_t *ab = button(s_root, LV_SYMBOL_LIST "  About", aw, about_cb, NULL);
 	lv_obj_set_pos(ab, x, y);
 	s_tab_objs[2] = ab;
 	s_tab_objs[3] = close;

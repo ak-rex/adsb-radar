@@ -11,6 +11,8 @@ typedef struct {
 	bool (*out_get)(void);
 	void (*out_set)(bool on);
 	void (*out_status)(char *text, size_t len);
+	bool (*home_get)(void);
+	bool (*home_set)(bool on);
 	void (*wifi_open)(void);
 	void (*wifi_status)(char *text, size_t len);
 	bool keys;

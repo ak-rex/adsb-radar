@@ -109,6 +109,7 @@ static double s_laid_lat;
 static double s_laid_lon;
 static char s_map_note[72];
 static int s_zoom_adj = 1;
+static int s_title_demo = -1;
 static bool s_sel;
 static uint32_t s_sel_icao;
 static uint32_t s_marker_icao[MARKERS];
@@ -1770,10 +1771,9 @@ static void refresh(lv_timer_t *t)
 	} else {
 		label_text(s_title, s_st.demo ? "ADS-B 1090 MHz   DEMO" : "ADS-B 1090 MHz");
 	}
-	static int title_demo = -1;
-	if (title_demo != (int)s_st.demo) {
+	if (s_title_demo != (int)s_st.demo) {
 		lv_obj_set_style_text_color(s_title, lv_color_hex(s_st.demo ? COL_DEMO : COL_TEXT), 0);
-		title_demo = s_st.demo;
+		s_title_demo = s_st.demo;
 	}
 	char status[256];
 	if (s_small)
@@ -1862,6 +1862,7 @@ static void relayout(void *arg)
 	s_card_on = false;
 	s_shown_icao = 0;
 	s_laid_zoom = -1;
+	s_title_demo = -1;
 	s_markers_used = 0;
 	layout();
 	refresh(NULL);
@@ -1874,6 +1875,38 @@ static void resized_cb(lv_event_t *e)
 		return;
 	s_relayout = true;
 	lv_async_call(relayout, NULL);
+}
+
+int ui_range_nm(void)
+{
+	if (s_nm_per_px <= 0)
+		return s_cfg.range_nm;
+	int nm = (int)lround(2.0 * s_scope_r * s_nm_per_px);
+	return nm < 1 ? 1 : nm > 2000 ? 2000 : nm;
+}
+
+bool ui_home_get(double *lat, double *lon)
+{
+	*lat = s_cfg.home_lat;
+	*lon = s_cfg.home_lon;
+	return s_cfg.home_set;
+}
+
+bool ui_home_set(bool on)
+{
+	if (on && !s_centre_set)
+		return false;
+	if (on) {
+		s_cfg.home_lat = s_lat0;
+		s_cfg.home_lon = s_lon0;
+	}
+	s_cfg.home_set = on;
+	s_centre_fixed = on;
+	s_recentre_now = !on;
+	s_panned = false;
+	if (s_recentre)
+		lv_obj_set_hidden(s_recentre, true);
+	return true;
 }
 
 void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot, ui_gain_fn gain)

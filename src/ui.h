@@ -96,3 +96,6 @@ typedef void (*ui_gain_fn)(int step);
 void ui_start(const ui_config_t *cfg, ui_snapshot_fn snapshot, ui_gain_fn gain);
 void ui_wheel(int steps, int32_t x, int32_t y);
 bool ui_key(int key);
+int ui_range_nm(void);
+bool ui_home_get(double *lat, double *lon);
+bool ui_home_set(bool on);

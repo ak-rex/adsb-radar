@@ -1,5 +1,5 @@
 Package: adsb-radar
-Version: 0.9
+Version: 1.0
 Maintainer: adsb-radar <rex@linux.com>
 Section: hamradio
 Architecture: arm64

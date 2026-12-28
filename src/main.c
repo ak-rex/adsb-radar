@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include <fcntl.h>
 #include <getopt.h>
 #include <math.h>
 #include <pthread.h>
@@ -35,6 +36,7 @@
 #define MAPS_USER ".local/share/adsb-radar/maps"
 #define DATA_USER ".local/share/adsb-radar"
 #define CONTACT "+https://github.com/ak-rex"
+#define NO_GAIN -10000
 
 static rtlsdr_dev_t *s_dev;
 static pthread_mutex_t s_dev_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -61,6 +63,15 @@ static bool s_net_out;
 static bool s_net_out_cli;
 static char s_feed_in[256];
 static bool s_feed_in_cli;
+static bool s_range_cli;
+static bool s_home_cli;
+static char s_saved_feed[256];
+static bool s_saved_out;
+static int s_saved_range;
+static volatile int s_saved_gain = NO_GAIN;
+static bool s_saved_home;
+static double s_saved_lat;
+static double s_saved_lon;
 static char s_settings[512];
 static bool s_from_net;
 
@@ -115,6 +126,8 @@ static void on_samples(unsigned char *buf, uint32_t len, void *ctx)
 	s_blocks++;
 }
 
+static void save_settings(void);
+
 static void gain_step(int step)
 {
 	int n = s_gain_count;
@@ -134,6 +147,8 @@ static void gain_step(int step)
 		printf("adsb-radar: gain %.1f dB -> %d\n", s_gains[i] / 10.0, r);
 	}
 	pthread_mutex_unlock(&s_dev_lock);
+	s_saved_gain = s_gains[i];
+	save_settings();
 }
 
 static int demo_planes(ui_plane_t *out, int max)
@@ -304,17 +319,38 @@ static void load_settings(void)
 		size_t n = strlen(line);
 		while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' '))
 			line[--n] = 0;
-		if (strncmp(line, "beast-in=", 9) == 0 && !s_feed_in_cli && strlen(line + 9) < sizeof(s_feed_in))
-			snprintf(s_feed_in, sizeof(s_feed_in), "%s", line + 9);
-		else if (strncmp(line, "net-out=", 8) == 0 && !s_net_out_cli)
-			s_net_out = atoi(line + 8) != 0;
+		double lat, lon;
+		if (strncmp(line, "beast-in=", 9) == 0 && strlen(line + 9) < sizeof(s_saved_feed))
+			snprintf(s_saved_feed, sizeof(s_saved_feed), "%s", line + 9);
+		else if (strncmp(line, "net-out=", 8) == 0)
+			s_saved_out = atoi(line + 8) != 0;
+		else if (strncmp(line, "range=", 6) == 0 && atoi(line + 6) >= 1 && atoi(line + 6) <= 2000)
+			s_saved_range = atoi(line + 6);
+		else if (strncmp(line, "gain=", 5) == 0)
+			s_saved_gain = atoi(line + 5);
+		else if (sscanf(line, "home=%lf,%lf", &lat, &lon) == 2 && fabs(lat) <= 85.0 && fabs(lon) <= 180.0) {
+			s_saved_home = true;
+			s_saved_lat = lat;
+			s_saved_lon = lon;
+		}
 	}
 	fclose(f);
+	if (!s_feed_in_cli)
+		snprintf(s_feed_in, sizeof(s_feed_in), "%s", s_saved_feed);
+	if (!s_net_out_cli)
+		s_net_out = s_saved_out;
+	if (!s_range_cli && s_saved_range)
+		s_cfg.range_nm = s_saved_range;
+	if (!s_home_cli && s_saved_home) {
+		s_cfg.home_set = true;
+		s_cfg.home_lat = s_saved_lat;
+		s_cfg.home_lon = s_saved_lon;
+	}
 }
 
 static void save_settings(void)
 {
-	char dir[512], tmp[520], feed[256];
+	char dir[512], tmp[520];
 	snprintf(dir, sizeof(dir), "%s", s_settings);
 	char *slash = strrchr(dir, '/');
 	if (!slash)
@@ -322,13 +358,21 @@ static void save_settings(void)
 	*slash = 0;
 	make_path(dir);
 	snprintf(tmp, sizeof(tmp), "%s.part", s_settings);
-	FILE *f = fopen(tmp, "w");
+	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
 	if (!f) {
+		if (fd >= 0)
+			close(fd);
 		fprintf(stderr, "adsb-radar: can't save %s\n", s_settings);
 		return;
 	}
-	beast_in_get(feed, sizeof(feed));
-	fprintf(f, "beast-in=%s\nnet-out=%d\n", feed, beast_out_on() ? 1 : 0);
+	fprintf(f, "beast-in=%s\nnet-out=%d\n", s_saved_feed, s_saved_out ? 1 : 0);
+	if (s_saved_range)
+		fprintf(f, "range=%d\n", s_saved_range);
+	if (s_saved_gain != NO_GAIN)
+		fprintf(f, "gain=%d\n", s_saved_gain);
+	if (s_saved_home)
+		fprintf(f, "home=%.5f,%.5f\n", s_saved_lat, s_saved_lon);
 	if (fclose(f) != 0 || rename(tmp, s_settings) != 0) {
 		unlink(tmp);
 		fprintf(stderr, "adsb-radar: can't save %s\n", s_settings);
@@ -338,12 +382,40 @@ static void save_settings(void)
 static void feed_set(const char *target)
 {
 	beast_in_set(target);
+	beast_in_get(s_saved_feed, sizeof(s_saved_feed));
 	save_settings();
 }
 
 static void out_set(bool on)
 {
 	beast_out_set(on);
+	s_saved_out = on;
+	save_settings();
+}
+
+static bool home_get(void)
+{
+	return s_cfg.home_set;
+}
+
+static bool home_set(bool on)
+{
+	if (!ui_home_set(on))
+		return false;
+	s_cfg.home_set = ui_home_get(&s_cfg.home_lat, &s_cfg.home_lon);
+	s_saved_home = s_cfg.home_set;
+	s_saved_lat = s_cfg.home_lat;
+	s_saved_lon = s_cfg.home_lon;
+	save_settings();
+	return true;
+}
+
+static void save_range(void)
+{
+	int nm = ui_range_nm();
+	if (s_range_cli || nm == s_saved_range)
+		return;
+	s_saved_range = nm;
 	save_settings();
 }
 
@@ -394,6 +466,12 @@ static void *sdr_thread(void *arg)
 		if (ng > 0)
 			ng = rtlsdr_get_tuner_gains(dev, s_gains);
 		if (ng > 0) {
+			if (s_gain_idx < 0 && s_saved_gain != NO_GAIN) {
+				s_gain_idx = 0;
+				for (int i = 1; i < ng; i++)
+					if (abs(s_gains[i] - s_saved_gain) < abs(s_gains[s_gain_idx] - s_saved_gain))
+						s_gain_idx = i;
+			}
 			if (s_gain_idx < 0 || s_gain_idx > ng - 1)
 				s_gain_idx = ng - 1;
 			s_gain_count = ng;
@@ -429,7 +507,7 @@ static void usage(FILE *f)
 {
 	fprintf(f,
 		"usage: adsb-radar [options]\n"
-		"  -r, --range NM       range shown at start, in nautical miles (default 60)\n"
+		"  -r, --range NM       range shown at start, in nautical miles (default: the last one, else 60)\n"
 		"  -H, --home LAT,LON   fix the centre here instead of following the planes\n"
 		"  -m, --maps DIR       folder of map styles (default ~/" MAPS_USER ",\n"
 		"                       then " MAPS_SYSTEM ")\n"
@@ -447,8 +525,9 @@ static void usage(FILE *f)
 		"  -R, --rotate DEG     0, 90, 180 or 270 (default: same as the console)\n"
 		"  -v, --verbose        print receiver stats every second\n"
 		"  -V, --version, -h, --help\n"
-		"Feed in and feed out can also be set under Settings (top right); they're kept in\n"
-		"~/.local/share/adsb-radar/settings. -b and -N override them for one run.\n"
+		"Feed in, feed out and home can also be set under Settings (top right); they're kept in\n"
+		"~/.local/share/adsb-radar/settings with the range and gain you last used.\n"
+		"-b, -N, -H and -r override them for one run.\n"
 		"Keys: Tab/Shift+Tab next/previous plane, Backspace deselect, arrows move the map,\n"
 		"Enter re-centre, + - zoom, G/Shift+G gain, P photo (small screens), S Settings,\n"
 		"A About, Q or Esc quit.\n");
@@ -495,6 +574,7 @@ int main(int argc, char **argv)
 				fprintf(stderr, "adsb-radar: range must be 1 to 500 nm\n");
 				return 1;
 			}
+			s_range_cli = true;
 			break;
 		case 'H':
 			if (sscanf(optarg, "%lf,%lf", &s_cfg.home_lat, &s_cfg.home_lon) != 2 ||
@@ -503,6 +583,7 @@ int main(int argc, char **argv)
 				return 1;
 			}
 			s_cfg.home_set = true;
+			s_home_cli = true;
 			break;
 		case 'm':
 			snprintf(s_cfg.maps_dir, sizeof(s_cfg.maps_dir), "%s", optarg);
@@ -619,6 +700,8 @@ int main(int argc, char **argv)
 		.out_get = beast_out_on,
 		.out_set = s_settings[0] ? out_set : beast_out_set,
 		.out_status = beast_out_status,
+		.home_get = home_get,
+		.home_set = home_set,
 		.keys = true,
 	};
 	settings_ui_init(&hooks);
@@ -645,6 +728,7 @@ int main(int argc, char **argv)
 			wait = 33;
 		usleep(wait * 1000);
 	}
+	save_range();
 	pthread_mutex_lock(&s_dev_lock);
 	if (s_dev)
 		rtlsdr_cancel_async(s_dev);

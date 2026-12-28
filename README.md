@@ -8,11 +8,11 @@ A live ADS-B aircraft radar for Linux, written in C with [LVGL](https://lvgl.io)
 
 - **Radar:** north-up scope over the map tiles, centred on the middle of the traffic (the median plane position, settling once five planes are heard, so one far-away plane doesn't pull it off), three range rings in nautical miles, each plane as an arrow along its track with its callsign and flight level. Planes not heard for 20 s are dimmed.
 - **Panel:** receiver and tuner, aircraft count, messages per second, total messages, sample rate and decoder CPU, then the nearest aircraft (flight, altitude, speed, distance), as many rows as fit.
-- **ZOOM + / -** and **GAIN + / -** at the top left of the radar. Gain starts at maximum; the value shows under the buttons (`--` with no dongle).
+- **ZOOM + / -** and **GAIN + / -** at the top left of the radar. Zoom and gain come back the way you left them (gain starts at maximum the first time); the gain shows under the buttons (`--` with no dongle).
 - **Mouse wheel** over the radar zooms in and out one level per notch, on the centre of the map (same as ZOOM + / -). Works in the window and with a mouse on the framebuffer.
-- **Drag the map** to move it. The centre stops following the planes (the bottom line says `PANNED`) and **RE-CENTRE** appears under the buttons to go back to following them, or to `--home` if one is set. Distances are from the centre of the map.
+- **Drag the map** to move it. The centre stops following the planes (the bottom line says `PANNED`) and **RE-CENTRE** appears under the buttons to go back to following them, or to your home if one is set. Distances are from the centre of the map.
 - **Tap or click a plane:** highlights it, shows its callsign, ICAO address and category above the panel, and the table turns into a details card like tar1090's: a photo of that aircraft with the photographer's credit, registration, type, year built, the full type name and the owner, then the live data (see [Plane details](#plane-details)). On a panel 700 px or wider (1280x480) the photo sits on the left and the rest on the right. Tap empty map to go back to the table. With demo traffic there's no card, just the detail line.
-- **Settings** (top right): the feed-in address, the feed-out switch and **About** (see [Network feed](#network-feed)).
+- **Settings** (top right): the feed-in address, the feed-out switch, **Set home to map centre** (drag the map to your spot first; **Clear home** goes back to following the planes) and **About** (see [Network feed](#network-feed)).
 - With no dongle connected it shows labelled DEMO traffic (`--no-demo` turns that off).
 
 ## Keys
@@ -48,7 +48,7 @@ On the M5Stack Cardputer Zero it's in the APPLaunch launcher as **ADS-B Radar** 
 ## Options
 
 ```
--r, --range NM       range shown at start, in nautical miles (default 60)
+-r, --range NM       range shown at start, in nautical miles (default: the last one, else 60)
 -H, --home LAT,LON   fix the centre here instead of following the planes
 -m, --maps DIR       folder of map styles
 -s, --style NAME     map style (default dark-matter, else the first found)
@@ -66,7 +66,7 @@ On the M5Stack Cardputer Zero it's in the APPLaunch launcher as **ADS-B Radar** 
 -V, --version, -h, --help
 ```
 
-Without `--home` the centre follows the planes: it moves to their average position when they drift past three quarters of the visible range.
+With no home set the centre follows the planes: it moves to their average position when they drift past three quarters of the visible range.
 
 ## Maps
 
@@ -89,7 +89,7 @@ Each downloaded tile gets a `.tag` file next to it (fetched, expires, ETag). An 
 
 ## Network feed
 
-Both directions can be set from **Settings** at the top right of the panel, or with options. Settings has the feed-in field (tap it for an on-screen keyboard, or just type), a feed-out switch that shows this computer's address for the other receiver, and an About page. What you set there is saved in `~/.local/share/adsb-radar/settings` and used next time; `-b` and `-N` override it for one run.
+Both directions can be set from **Settings** at the top right of the panel, or with options. Settings has the feed-in field (tap it for an on-screen keyboard, or just type), a feed-out switch that shows this computer's address for the other receiver, and an About page. What you set there is saved in `~/.local/share/adsb-radar/settings` and used next time; together with your home, range and gain; `-b`, `-N`, `-H` and `-r` override them for one run.
 
 **Feed in:** type an IP or host name and it finds the port, trying 30005 and then 30002; give `host:port` for anything else. It reads Beast and raw hex, told apart by the first bytes; a port sending something else (SBS on 30003, JSON) is reported and skipped. Sources: readsb, dump1090, the CrowPanel firmware or another adsb-radar. Those planes are added to the radar. With a dongle plugged in both are merged; without one it works as a remote display. The status line shows `+ Beast feed` or `Beast feed HOST port N Beast, N msg/s`, and Settings shows the same with what went wrong if it can't connect. It reconnects every 10 s if the feed drops.
 
@@ -117,7 +117,7 @@ Live data on the card, updated every second; a `-` means the plane hasn't sent i
 | GPS | GPS altitude, from the GPS-position messages or the altitude difference in velocity messages |
 | SPD | Ground speed in knots, mph and km/h |
 | SQK | Squawk code. 7500, 7600, 7700 and the emergency status (medical, minimum fuel, no comms...) show in red with their meaning |
-| DIST | Distance and bearing from the home position (`--home`), or from the radar centre |
+| DIST | Distance and bearing from the home position, or from the radar centre |
 | POS | Latitude and longitude |
 | V/S | Climb or descent rate in feet per minute, with an arrow |
 | TRK | Track over the ground in degrees and compass point |
@@ -175,11 +175,11 @@ For x86, build with `CC=gcc`, install `build/x86_64-linux-gnu/adsb-radar` instea
 
 ## Releases
 
-`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v0.9` for `VERSION := 0.9`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
+`.github/workflows/release.yml` builds the debs on GitHub. Push a tag named after the version (`v1.0` for `VERSION := 1.0`) and it builds natively on an x86 and an arm64 runner inside Debian trixie, runs the tests, packages both the same way as above and publishes a release with `adsb-radar-amd64.deb` and `adsb-radar-arm64.deb`, using the top changelog entry as the notes. It stops if the tag, the Makefile and `DEBIAN/control` don't agree. Running it by hand from the Actions tab builds both debs as artifacts without making a release.
 
 ```sh
-git tag v0.8
-git push origin v0.8
+git tag v1.0
+git push origin v1.0
 ```
 
 ## Files
@@ -191,7 +191,7 @@ git push origin v0.8
 | `src/details.c` | Plane details: downloads and loads the aircraft database, fetches and decodes photos in a background thread, 32-plane cache |
 | `src/tiles.c` | Map tile downloads (OpenStreetMap, CARTO with a key), expiry and re-checks |
 | `src/beast.c` | Network feed: in (client, tries 30005 then 30002) and out (Beast on 30005, raw on 30002), both changeable while it runs |
-| `src/settings_ui.c` | The Settings and About screens (the same file as the CrowPanel firmware's) |
+| `src/settings_ui.c` | The Settings and About screens (from the CrowPanel firmware, plus the home button) |
 | `src/logo.c` | The AK-Rex logo for About, the PNG as a C array |
 | `src/beast_codec.c` | Beast and raw encoding, and the feed reader (Beast or raw, told apart by the first bytes), shared with the CrowPanel firmware |
 | `src/display.c` | SDL window, or fbdev + evdev fullscreen with console rotation; mice and keyboards (keys for the radar and for typing in Settings) |
